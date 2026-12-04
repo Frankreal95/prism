@@ -2,6 +2,7 @@
 """Inspect editable presentations and rendered HTML. All CLI output is UTF-8 JSON."""
 import argparse
 import colorsys
+import importlib.util
 import json
 import math
 import re
@@ -19,6 +20,14 @@ except ImportError:  # Only branded queries need PyYAML.
     yaml = None
 
 ROOT = Path(__file__).resolve().parents[1]
+
+@lru_cache
+def companion(name):
+    """Load a sibling on demand in both the standalone skill and installed wheel."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 # Snapshot the small local catalog once. Ranking never touches disk or a browser.
 CATALOG = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "cards").glob("*.jsonl")}
 BRANDS = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "brands").glob("*.yaml")}
@@ -26,6 +35,9 @@ CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af\U000200
 METRIC = re.compile(r"(?<![\d.])(?:[$€£¥￥]\s*)?[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
                     r"(?:[ \t]*(?:%|％|bps\b|pp\b|倍|[万亿]元?|元|USD\b|million\b|billion\b|[KMB]\b))?", re.I)
 PERIOD = re.compile(r"(?:FY\s*)?(?:19|20)\d{2}(?:\s*[-/]?\s*Q[1-4]|年(?:第?[一二三四1-4]季度)?)?|Q[1-4](?:\s+(?:19|20)\d{2})?", re.I)
+REFERENCE_NUMBER = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|"
+                              r"\b(?:plate|figure|fig\.?|chapter|section|article|page|version|edition)\s*\d+(?:\.\d+)*|"
+                              r"第\s*\d+\s*[页条章幅节]|图\s*\d+", re.I)
 QUALIFIER = re.compile(r"\([^()]+\)|（[^（）]+）|(?:excluding|including|subject to|仅限|不含|截至)\s*[^.;。；]*", re.I)
 
 def compact(obj):
@@ -47,28 +59,289 @@ def cards(key):
 
 def lookup(surface, intent="", flags="", brand=None):
     tokens = lambda s: set(re.findall(r"[\w]+", s.casefold()))
+    eligible = eligible_cards(surface, flags)
+    query = tokens(intent)
+    eligible.sort(key=lambda c: len(query & tokens(" ".join((c["id"], c["rhetorical_intent"], c["title"])))), reverse=True)
+    result = {"lenses": [{k: c[k] for k in ("id", "when_not_to_use", "creative_springboard")} for c in eligible[:3]],
+              "brand_rules": brand_rules(brand) if brand else None}
+    return fit(result, (pop_at("lenses", index) for index in (2, 1, 0)))
+
+# Causal queries are opt-in. The legacy lookup projection also serves the v1 snapshots.
+CAUSAL = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "principles").glob("causal-*.jsonl")}
+AXES = {"audience": ("exec", "operator", "expert", "public"), "task": ("decide", "scan", "explore", "learn", "persuade"),
+        "medium": ("live", "static", "print", "projector"), "density": ("sparse", "medium", "dense"),
+        "session": ("glance", "read", "daily"), "tone": ("warm", "neutral", "precise")}
+STATIC_MEDIA = ("static", "print", "projector")
+WIRE_LIMIT = 2046  # at most 2047 UTF-8 bytes including the CLI newline
+BOUNDARY = {"contrast_floor": "B-contrast", "fact_coverage": "B-facts", "geometry_integrity": "B-geometry",
+            "editability_or_liveness": "B-liveness"}
+SAFETY_RULES = {
+    "D-motion": ("motion", "Animation can run for a reader who requests reduced motion.",
+                 "Enable animation only for no-preference and reset it for print."),
+    "D-cjk-fonts": ("font_issues", "A missing face can change glyphs and line breaks on another platform.",
+                    "Provide macOS, Windows and Linux CJK faces before a generic family. Declare both Latin and East Asian faces on each PPTX run."),
+}
+
+def clause(text):
+    """'task=decide|persuade & session=glance' -> ((axis, values), ...); '*' -> () which always holds."""
+    if text.strip() == "*":
+        return ()
+    terms = []
+    for term in text.split("&"):
+        axis, _, values = term.strip().partition("=")
+        values = frozenset(values.split("|"))
+        if axis not in AXES or not values <= set(AXES[axis]):
+            raise ValueError(f"Bad causal clause term: {term.strip()!r}")
+        terms.append((axis, values))
+    return tuple(terms)
+
+def holds(terms, axes):
+    return all(axes.get(axis) in values for axis, values in terms)
+
+@lru_cache
+def causal():
+    rows = {k[len("causal-"):]: [json.loads(s) for s in v.splitlines() if s.strip()] for k, v in CAUSAL.items()}
+    for m in rows["mechanisms"]:
+        m["_fires"] = [clause(c) for c in m["fires_when"]]
+        m["_blocks"] = [clause(c) for c in m["blocks_when"]]
+    for r in rows["conflicts"]:
+        for case in r["cases"]:
+            case["_when"] = clause(case["when"])
+    for d in rows["diagnostics"]:
+        d["_when"] = [(c, clause(c)) for c in d["when"]]
+        d["_skip"] = [clause(c) for c in d["skip_when"]]
+    rows["index"] = {x["id"]: x for kind in ("mechanisms", "conflicts", "diagnostics") for x in rows[kind]}
+    return rows
+
+def public(record):
+    return {k: v for k, v in record.items() if not k.startswith("_")}
+
+def parse_axes(text):
+    if isinstance(text, str):
+        pairs = []
+        for entry in filter(None, (s.strip() for s in text.split(","))):
+            axis, equal, value = entry.partition("=")
+            if not equal:
+                raise ValueError(f"Expected axis=value in {entry!r}")
+            pairs.append((axis, value))
+    else:
+        pairs = text.items()
+    axes = {}
+    for axis, value in pairs:
+        if axis not in AXES:
+            raise ValueError(f"Unknown axis {axis!r}; valid axes: {', '.join(AXES)}")
+        if value not in AXES[axis]:
+            raise ValueError(f"Unknown {axis} value {value!r}; valid: {'|'.join(AXES[axis])}")
+        if axis in axes:
+            raise ValueError(f"Axis {axis!r} given twice")
+        axes[axis] = value
+    return axes
+
+def read_brief(path):
+    brief = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(brief, dict):
+        raise ValueError("--brief expects a JSON object")
+    reader = brief.get("reader")
+    for key in ("action", "success", "decision_basis"):
+        value = reader.get(key) if isinstance(reader, dict) else None
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"--brief reader.{key} requires a nonempty description")
+    axes = brief.get("axes", {})
+    if not isinstance(axes, dict):
+        raise ValueError("--brief axes must map axis names to values")
+    evidence = brief.get("evidence", {})
+    if isinstance(evidence, dict):
+        entries = evidence.items()
+    elif isinstance(evidence, list):
+        entries = []
+        for item in evidence:
+            if isinstance(item, str):
+                entries.append((item, True))
+            elif isinstance(item, dict) and "feature" in item and "source" in item:
+                entries.append((item["feature"], item["source"]))
+            else:
+                raise ValueError("--brief evidence entries need a feature name and source")
+    else:
+        raise ValueError("--brief evidence expects a feature map or a list of features")
+    confirmed = set()
+    for feature, source in entries:
+        if not isinstance(feature, str) or not feature.strip():
+            raise ValueError("--brief evidence needs a nonempty feature name")
+        if source is True or isinstance(source, str) and source.strip():
+            confirmed.add(feature)
+        elif source is not False:
+            raise ValueError(f"--brief evidence.{feature} needs a nonempty source location or a boolean")
+    if not isinstance(brief.get("unknowns", []), list):
+        raise ValueError("--brief unknowns must be a list")
+    return {**brief, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
+
+def rank_mechanisms(axes, intent=""):
+    query = set(re.findall(r"\w+", intent.casefold()))
+    ranked = []
+    for order, m in enumerate(causal()["mechanisms"]):
+        fired = [c for c in m["_fires"] if holds(c, axes)]
+        if not fired or any(holds(c, axes) for c in m["_blocks"]):
+            continue
+        words = set(re.findall(r"\w+", " ".join((m["id"], m["tension"], m["move"])).casefold()))
+        ranked.append((-(2 * sum(len(c) for c in fired) + len(query & words)), order, m))
+    return [m for *_, m in sorted(ranked, key=lambda r: r[:2])]
+
+def resolve_conflicts(axes, ranked):
+    """Apply rulings before the top-three cut, even when only the losing side fired."""
+    pool = {m["id"]: m for m in ranked}
+    winners, resolved = set(), []
+    for rule in causal()["conflicts"]:
+        if not any(mid in pool for mid in rule["between"]):
+            continue
+        case = next((c for c in rule["cases"] if holds(c["_when"], axes)), None)
+        if case is None:
+            missing = [a for a in rule["decide_by"] if a not in axes]
+            if missing:
+                resolved.append({"rule": rule["id"], "winner": None, "ask": missing[0]})
+            continue
+        winner = case["winner"]
+        ruling = {"rule": rule["id"], "winner": winner}
+        if not winner.startswith("hard:"):  # A hard boundary constrains the move itself.
+            selected = rule["between"] if winner == "both" else [winner]
+            if winner == "both":
+                ruling["ids"] = selected
+            for mid in rule["between"]:
+                if mid in selected:
+                    pool.setdefault(mid, causal()["index"][mid])
+                    winners.add(mid)
+                else:
+                    pool.pop(mid, None)
+        if "note" in case:
+            ruling["note"] = case["note"]
+        resolved.append(ruling)
+    return sorted(pool.values(), key=lambda m: m["id"] not in winners), resolved
+
+def eligible_cards(surface, flags, evidence=None):
     flags = set(re.split(r"[,\s]+", flags.casefold()))
     excluded = {"has_" + f[3:] for f in flags if f.startswith("no_")}
     if flags & {"two_periods_only", "no_drivers"}:
         excluded.add("has_additive_drivers")
     if "two_periods_only" in flags:
         excluded.add("has_time_series_4plus")
-    eligible = [c for c in cards({"ppt": "deck-lenses", "html": "html-lenses"}[surface])
-                if excluded.isdisjoint(c["applicable_when"])]
-    query = tokens(intent)
-    eligible.sort(key=lambda c: len(query & tokens(" ".join((c["id"], c["rhetorical_intent"], c["title"])))), reverse=True)
-    return {"lenses": [{k: c[k] for k in ("id", "when_not_to_use", "creative_springboard")} for c in eligible[:3]],
-            "brand_rules": brand_rules(brand) if brand else None}
+    return [c for c in cards({"ppt": "deck-lenses", "html": "html-lenses"}[surface])
+            if excluded.isdisjoint(c["applicable_when"])
+            and (evidence is None or evidence.issuperset(c["applicable_when"]))]
+
+def luminance(hex_color):
+    rgb = [int(hex_color[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    return sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for w, v in zip((.2126, .7152, .0722), rgb))
+
+def brand_digest(name, axes, mechanism_ids):
+    """Brand decides which hue; the scenario decides how much and where. Flag ground-polarity clashes explicitly."""
+    rules = brand_rules(name)
+    palette = rules["palette"]
+    colors = {k: palette[k] for k in ("ground", "ink", "accent", "ink_on_accent") if k in palette}
+    if "ground" not in colors and "bg" in palette:
+        colors["ground"] = palette["bg"]
+    if "ink_on_accent" not in colors and "on_accent" in palette:
+        colors["ink_on_accent"] = palette["on_accent"]
+    budget = rules["accent_budget"]
+    if isinstance(budget, str):
+        limit = re.search(r"(?:<=|≤)\s*(\d+(?:\.\d+)?)\s*[%％]", budget)
+        if not limit:
+            raise ValueError(f"Brand {name}: supply an explicit accent upper bound or accent_budget.max_area_ratio")
+        accent_max = float(limit.group(1)) / 100
+    else:
+        accent_max = budget["max_area_ratio"]
+    digest = {"id": name, "mode": rules["mode"], **colors, "accent_max": accent_max, "ban": rules["hard_prohibitions"][:2]}
+    dark = luminance(colors["ground"]) < .2
+    if dark and axes.get("medium") in ("print", "projector"):
+        digest["override"] = f"{axes['medium']} needs a light ground; this brand mode is dark (R2)"
+    elif dark and "warm-editorial-ground" in mechanism_ids or not dark and "instrument-ground" in mechanism_ids:
+        digest["override"] = "keep the brand ground (identity outranks scenario); apply the ground mechanism's move within it"
+    return digest
+
+def wire_size(obj):
+    return len(compact(obj).encode())
+
+def fit(result, steps, limit=WIRE_LIMIT):
+    """Drop whole items in a fixed order until the compact JSON fits; never cut a string. Dropped ids go to 'omitted'."""
+    steps = iter(steps)
+    while wire_size(result) > limit:
+        step = next(steps, None)
+        if step is None:
+            raise ValueError(f"Payload is {wire_size(result)} B after every allowed drop; catalog entry too large")
+        dropped = step(result)
+        if dropped is not None:
+            result.setdefault("omitted", []).append(dropped)
+    return result
+
+def pop_at(key, index, label=lambda item: item["id"], parent=None):
+    def step(result):
+        items = (result.get(parent) or {}).get(key, []) if parent else result.get(key, [])
+        if -len(items) <= index < len(items):
+            item = items.pop(index)
+            return label(item) if label else None
+    return step
+
+def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None):
+    candidates = rank_mechanisms(axes, intent)
+    kept, resolved = resolve_conflicts(axes, candidates)
+    shown = kept[:3]
+    shown_ids = {m["id"] for m in shown}
+    kept_ids = {m["id"] for m in kept}
+    query = set(re.findall(r"\w+", intent.casefold()))
+    lens_score = lambda c: (3 * len(shown_ids & set(c.get("mechanisms", []))) + len(kept_ids & set(c.get("mechanisms", [])))
+                            + len(query & set(re.findall(r"\w+", " ".join((c["id"], c["rhetorical_intent"], c["title"])).casefold()))))
+    lenses = sorted(eligible_cards(surface, flags, evidence), key=lens_score, reverse=True)[:2]
+    result = {"axes": axes,
+              "mechanisms": [{k: m[k] for k in ("id", "why", "move", "not_when")} for m in shown],
+              "lenses": [{k: c[k] for k in ("id", "when_not_to_use")} for c in lenses],
+              "brand": brand_digest(brand, axes, kept_ids) if brand else None, "resolved": resolved}
+    if wire_size(result) > WIRE_LIMIT:
+        for ruling in resolved:
+            ruling.pop("note", None)  # The full case remains accessible through its rule ID.
+    # A winner already has a retrievable ID in resolved. Collapse its expansion without spending bytes on a duplicate ID.
+    winner_ids = {mid for ruling in resolved for mid in ruling.get("ids", [ruling["winner"]])}
+    def omitted_mechanism(m):
+        return None if m["id"] in winner_ids else m["id"]
+    return fit(result, [pop_at("mechanisms", 2, omitted_mechanism), pop_at("lenses", 1),
+                        pop_at("ban", 1, lambda _: "brand.ban2", "brand"), pop_at("mechanisms", 1, omitted_mechanism),
+                        pop_at("lenses", 0), pop_at("ban", 0, lambda _: "brand.ban1", "brand")])
+
+def explain(rule_id):
+    if rule_id in SAFETY_RULES:
+        metric, harm, fix = SAFETY_RULES[rule_id]
+        return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, confidence="measured", severity="major")
+    if rule_id == "hard:assets":
+        return dict(kind="boundary", id=rule_id, finding="B-assets", waivable=False)
+    if rule_id.startswith("brand:"):
+        return {"kind": "brand", **brand_rules(rule_id[len("brand:"):])}
+    if rule_id.startswith("hard:") and rule_id[5:] in BOUNDARY:
+        return {"kind": "boundary", "id": rule_id, "finding": BOUNDARY[rule_id[5:]], "waivable": False,
+                "conflicts": [r["id"] for r in causal()["conflicts"] if rule_id in r["between"]]}
+    index = causal()["index"]
+    if rule_id not in index:
+        raise ValueError(f"Unknown rule id {rule_id!r}; valid: {', '.join(index)}, brand:<name>")
+    record = public(index[rule_id])
+    if rule_id in {m["id"] for m in causal()["mechanisms"]}:
+        return {"kind": "mechanism", **record,
+                "conflicts": [r["id"] for r in causal()["conflicts"] if rule_id in r["between"]],
+                "diagnostics": [d["id"] for d in causal()["diagnostics"] if d["mechanism"] == rule_id],
+                "lenses": [c["id"] for key in ("deck-lenses", "html-lenses") for c in cards(key) if rule_id in c.get("mechanisms", [])]}
+    if rule_id in {r["id"] for r in causal()["conflicts"]}:
+        return {"kind": "conflict", **{k: v for k, v in record.items() if k != "cases"},
+                "cases": [{k: v for k, v in c.items() if not k.startswith("_")} for c in index[rule_id]["cases"]]}
+    return {"kind": "diagnostic", **record}
 
 def contrast_issue(text, fg, bg, size_px):
-    def luminance(color):
-        rgb = [int(color[i:i+2], 16) / 255 for i in (1, 3, 5)]
-        return sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)
-                   for w, v in zip((.2126, .7152, .0722), rgb))
-    dark, light = sorted((luminance(fg), luminance(bg)))
-    ratio, floor = (light + .05) / (dark + .05), 3 if size_px >= 24 else 4.5
+    ratio, floor = contrast_ratio(fg, bg), 3 if size_px >= 24 else 4.5
     if ratio < floor:
         return dict(text=text[:100], foreground=fg, background=bg, ratio=round(ratio, 3), minimum=floor)
+
+def contrast_ratio(fg, bg):
+    dark, light = sorted((luminance(fg), luminance(bg)))
+    return (light + .05) / (dark + .05)
+
+def salient_foreground(fg, bg, size):
+    rgb = bytes.fromhex(fg[1:])
+    prominent = size >= 24 or (size >= 16 and max(rgb) - min(rgb) >= 32)
+    return prominent and contrast_ratio(fg, bg) >= (3 if size >= 24 else 4.5)
 
 def area_stats(counts):
     total = sum(counts.values())
@@ -90,6 +363,40 @@ def facts_from(lines, slide=None):
 def first(node, path):
     hits = node.xpath(path) if node is not None else []
     return hits[0] if hits else None
+
+def font_pair_issue(run, theme, label):
+    missing = []
+    for tag, name in (("latin", "Latin"), ("ea", "East Asian")):
+        face = run.xpath(f"./a:rPr/a:{tag}/@typeface")
+        value = face[0].strip() if face else ""
+        if value.startswith(("+mn-", "+mj-")):
+            family = "minorFont" if value.startswith("+mn-") else "majorFont"
+            value = next((f for f in theme.xpath(f".//a:{family}/a:{tag}/@typeface") if f.strip()), "")
+        if not value:
+            missing.append(name)
+    if missing:
+        return f"{label} {''.join(run.xpath('./a:t/text()'))[:40]}: missing {', '.join(missing)}"
+
+PLATFORM_FACES = {
+    "macOS": r"pingfang (sc|tc|hk)|songti (sc|tc)|stsong|stheiti|heiti (sc|tc)|hiragino (sans( gb)?|kaku gothic pro[nw]?.*|mincho pro.*)|apple(sd)? gothic|apple sd gothic neo|苹方[- ]?(简|繁|港)|蘋方[- ]?(簡|繁|港)",
+    "Windows": r"microsoft (yahei|jhenghei)( ui)?|dengxian|simsun(-extb)?|nsimsun|simhei|pmingliu|mingliu|meiryo( ui)?|yu (gothic|mincho)( ui)?|malgun gothic|微软雅黑|微軟正黑體|宋体|黑体|等线",
+    "Linux": r"noto (sans( mono)?|serif) (cjk )?(sc|tc|hk|jp|kr)|source han (sans|serif|mono)( (cn|sc|tc|hc|hk|jp|kr|k|j))?|wenquanyi (zen hei|micro hei)|文泉驿(正黑|微米黑)|思源(黑体|宋体|黑體|宋體).*",
+}
+
+def font_stack_issues(voices):
+    issues = []
+    for voice in voices:
+        faces = [f.strip().casefold() for f in voice["family"].split(",")]
+        generic = {"serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"}
+        end = next((i for i, f in enumerate(faces) if f in generic), len(faces))
+        names = [f.strip("\"'") for f in faces[:end]]
+        missing = [platform for platform, pattern in PLATFORM_FACES.items()
+                   if not any(re.fullmatch(pattern, name) for name in names)]
+        if end == len(faces):
+            missing.append("generic")
+        if missing:
+            issues.append(f"{voice['role']} {voice['sample']} [{voice['family']}]: missing {', '.join(missing)}")
+    return issues
 
 def raster_fill(element, path, part):
     """Prefer an embedded SVG over its legacy PNG fallback."""
@@ -116,7 +423,37 @@ def color(node, palette, default):
             lum = {"lumMod": lum*n, "lumOff": lum+n, "tint": lum+(1-lum)*n, "shade": lum*n}[kind]
     return "#" + bytes(round(v*255) for v in colorsys.hls_to_rgb(h, min(1, max(0, lum)), sat)).hex().upper()
 
-def deck(path, visible_only=False):
+def chart_labels(space, series_node, data):
+    """Select the text exposed by legends, category ticks and configured data labels from the native chart."""
+    plot = series_node.getparent()
+    labels = []
+    pie = plot.tag.rsplit("}", 1)[-1] in ("pieChart", "pie3DChart", "doughnutChart")
+    categories = data["categories"]
+    if space.xpath(".//c:legend"):
+        labels.extend(categories if pie else [data["name"]])
+    for axis in space.xpath(".//c:catAx | .//c:dateAx"):
+        if (axis.xpath("./c:axId/@val")[0] in plot.xpath("./c:axId/@val") and
+                not axis.xpath("./c:delete[@val='1' or @val='true'] | ./c:tickLblPos[@val='none']")):
+            skip = axis.xpath("./c:tickLblSkip/@val")
+            labels.extend(categories[::max(1, int(skip[0]) if skip else 1)])
+    plot_labels, series_labels = first(plot, "./c:dLbls"), first(series_node, "./c:dLbls")
+    if plot_labels is not None or series_labels is not None:
+        for i, (category, value) in enumerate(zip_longest(categories, data["values"])):
+            settings = {}
+            for group in (plot_labels, series_labels):
+                if group is None:
+                    continue
+                for node in (group, first(group, f"./c:dLbl[c:idx/@val='{i}']")):
+                    if node is not None:
+                        settings.update({el.tag.rsplit("}", 1)[-1]: el.get("val") for el in node})
+            if settings.get("delete") in ("1", "true") or "tx" in settings:
+                continue
+            for flag, text in (("showVal", value), ("showCatName", category), ("showSerName", data["name"])):
+                if settings.get(flag) in ("1", "true"):
+                    labels.append(text)
+    return [s for s in labels if s]
+
+def deck(path, visible_only=False, asset_scan=False):
     from PIL import Image, ImageDraw
     from pptx import Presentation
     from pptx.oxml import parse_xml
@@ -128,8 +465,12 @@ def deck(path, visible_only=False):
     presentation = Presentation(path)
     width, height = presentation.slide_width, presentation.slide_height
     all_colors, violations, geometry, sizes = Counter(), [], [], []
-    borders = rasters = 0
+    borders = rasters = first_view_anchors = 0
+    font_issues = []
     for index, slide in enumerate(presentation.slides, 1):
+        slide_visible = slide._element.get("show") not in ("0", "false")
+        if visible_only and not slide_visible:
+            continue
         layout, master = slide.slide_layout, slide.slide_layout.slide_master
         theme = parse_xml(master.part.part_related_by(RT.THEME).blob)
         scheme = first(theme, ".//a:clrScheme")
@@ -149,14 +490,19 @@ def deck(path, visible_only=False):
         canvas = Image.new("RGB", (400, max(1, round(400*height/width))), bg)
         occupied = Image.new("1", canvas.size)
         runs, tables, charts, paragraphs, slide_sizes = [], [], [], [], []
+        visible_lines = []
+        asset_pictures, asset_text = [], []
+        if asset_scan and image_bg:
+            asset_pictures.append(dict(id="background", shape="background", slide=index, box=[0,0,1,1], order=-1, bound=False))
         fills, fonts, counts = Counter(), Counter(), Counter()
         title_shape = slide.shapes.title
         title = title_shape.text if title_shape is not None else ""
-        def visit(shapes, project=lambda x, y: (x, y)):
-            nonlocal borders, rasters
+        def visit(shapes, project=lambda x, y: (x, y), parent_visible=slide_visible):
+            nonlocal borders, rasters, first_view_anchors
             for shape in shapes:
                 counts["shapes"] += 1
-                if visible_only and shape._element.xpath("./*/p:cNvPr[@hidden='1' or @hidden='true']"):
+                shown = parent_visible and not shape._element.xpath("./*/p:cNvPr[@hidden='1' or @hidden='true']")
+                if visible_only and not shown:
                     continue
                 left, top, width_emu, height_emu = shape.left, shape.top, shape.width, shape.height
                 angle = math.radians(shape.rotation)
@@ -170,10 +516,11 @@ def deck(path, visible_only=False):
                         u = (u-xf.chOff.x)*width_emu/(xf.chExt.cx or 1)
                         v = (v-xf.chOff.y)*height_emu/(xf.chExt.cy or 1)
                         return point(width_emu-u if xf.flipH else u, height_emu-v if xf.flipV else v)
-                    visit(shape.shapes, group_point)
+                    visit(shape.shapes, group_point, shown)
                     continue
                 xs, ys = zip(*(point(u, v) for u in (0, width_emu) for v in (0, height_emu)))
                 x, y, w, h = min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)
+                on_slide = shown and x < width and y < height and x+w > 0 and y+h > 0
                 label = f"{index}/{shape.name}"
                 tol = 25400  # 2 pt in English Metric Units
                 if min(x, y) < -tol or x+w > width+tol or y+h > height+tol:
@@ -181,6 +528,13 @@ def deck(path, visible_only=False):
                 props = shape._element
                 fill = None if props.xpath("./p:spPr/a:noFill") else color(first(props, "./p:spPr/a:solidFill|./p:style/a:fillRef"), palette, None)
                 picture = shape.shape_type == ST.PICTURE or bool(props.xpath("./p:blipFill/a:blip|./p:spPr/a:blipFill/a:blip"))
+                if asset_scan and on_slide:
+                    entry = dict(shape=shape.name, slide=index, box=[x/width,y/height,(x+w)/width,(y+h)/height],
+                                 order=counts["shapes"])
+                    if picture and any(raster_fill(props, xp, slide.part) for xp in ("./p:blipFill","./p:spPr/a:blipFill")):
+                        asset_pictures.append(dict(id=label, bound=False, **entry))
+                    if shape.has_table or shape.has_chart or (shape.has_text_frame and shape.text.strip()):
+                        asset_text.append(entry)
                 box = [round(x/width*canvas.width), round(y/height*canvas.height),
                        round((x+w)/width*canvas.width)-1, round((y+h)/height*canvas.height)-1]
                 if box[2] >= box[0] and box[3] >= box[1]:
@@ -201,21 +555,36 @@ def deck(path, visible_only=False):
                 frames = [(shape.text_frame, fill or bg)] if shape.has_text_frame else []
                 if shape.has_table:
                     tables.append([[c.text for c in row.cells] for row in shape.table.rows])
+                    if on_slide:
+                        visible_lines.extend(" | ".join(c.text for c in row.cells if not c.is_spanned) for row in shape.table.rows)
                     frames += [(c.text_frame, color(first(c._tc, "./a:tcPr/a:solidFill"), palette, fill or bg))
                                for c in shape.table.iter_cells() if not c.is_spanned]
                 if shape.has_chart:
                     series = []
-                    for s in shape.chart._chartSpace.xpath(".//c:ser"):
+                    space = shape.chart._chartSpace
+                    if on_slide:
+                        if visible_only:
+                            for run in space.xpath(".//c:rich/a:p/a:r[a:t]"):
+                                issue = font_pair_issue(run, theme, label)
+                                if issue:
+                                    font_issues.append(issue)
+                        for p in space.xpath(".//c:title/c:tx/c:rich/a:p | .//c:dLbl/c:tx/c:rich/a:p"):
+                            visible_lines.append("".join(p.xpath(".//a:t/text()")))
+                    for s in space.xpath(".//c:ser"):
                         def values(expr):
                             points = {int(n.getparent().get("idx")): n.text for n in s.xpath(expr)}
                             return [points.get(i) for i in range(max(points, default=-1)+1)]
                         series.append(dict(name="".join(s.xpath("./c:tx//c:v/text()")), categories=values("./c:cat//c:pt/c:v"),
                                            values=values("./c:val//c:pt/c:v|./c:yVal//c:pt/c:v"), x_values=values("./c:xVal//c:pt/c:v")))
+                        if on_slide:
+                            visible_lines.extend(chart_labels(space, s, series[-1]))
                     charts.append(series)
                 for frame, back in frames:
                     for p in frame.paragraphs:
                         if not shape.has_table:
                             paragraphs.append(p.text)
+                            if on_slide:
+                                visible_lines.append(p.text)
                         level = f"a:lvl{p.level+1}pPr/a:defRPr"
                         role = "title" if shape == title_shape else "body" if shape.is_placeholder else "other"
                         base = layout.placeholders.get(idx=shape.placeholder_format.idx) if shape.is_placeholder else None
@@ -225,6 +594,10 @@ def deck(path, visible_only=False):
                         for run in p.runs:
                             if not run.text.strip():
                                 continue
+                            if visible_only and on_slide:
+                                issue = font_pair_issue(run._r, theme, label)
+                                if issue:
+                                    font_issues.append(issue)
                             chain = [n for n in [first(run._r, "./a:rPr"), *styles] if n is not None]
                             fg = color(first(props, "./p:style/a:fontRef"), palette, "#"+palette.get("tx1", "000000"))
                             for n in reversed(chain):
@@ -239,6 +612,9 @@ def deck(path, visible_only=False):
                             issue = contrast_issue(run.text, fg, back, size*4/3)
                             if issue:
                                 violations.append(dict(location=label, **issue))
+                            if visible_only and not slides and on_slide:
+                                if role == "title" or size >= 24 or METRIC.search(run.text):
+                                    first_view_anchors += salient_foreground(fg, back, size*4/3)
                             slide_sizes.append(size)
                             fonts[fg] += len(run.text)
                             runs.append(dict(text=run.text, font_pt=size, color=fg, east_asian_font=ea))
@@ -253,8 +629,13 @@ def deck(path, visible_only=False):
         chart_text = [" | ".join(filter(None, (s["name"], category, value))) for group in charts for s in group
                       for category, value in zip_longest(s["categories"] or s["x_values"], s["values"])]
         lines = paragraphs + [" | ".join(row) for table in tables for row in table] + chart_text
+        fact_tuples = facts_from(visible_lines+notes.splitlines(), index) if slide_visible else []
+        for fact in fact_tuples:
+            if fact["text"] not in visible_lines:
+                fact["scope"] = "notes"
         slides.append(dict(slide=index, title=title, text_runs=runs, tables=tables, charts=charts, notes=notes, media=embedded,
-                           fact_tuples=facts_from(lines+notes.splitlines(), index), text="\n".join(lines), shape_count=counts["shapes"],
+                           **({"asset_pictures":asset_pictures, "asset_text":asset_text} if asset_scan else {}),
+                           fact_tuples=fact_tuples, text="\n".join(lines), visible_text="\n".join(visible_lines), shape_count=counts["shapes"],
                            native_shapes=counts["native_shapes"], native_tables=len(tables), native_charts=len(charts),
                            media_images=counts["images"], background_fill=bg, whitespace_estimate=round(occupied.histogram()[0]/(canvas.width*canvas.height), 4),
                            dominant_fills=dict(fills.most_common(8)), dominant_font_colors=dict(fonts.most_common(8)),
@@ -263,15 +644,17 @@ def deck(path, visible_only=False):
         all_colors.update({"#"+bytes(rgb).hex().upper(): n for n, rgb in canvas.getcolors(canvas.width*canvas.height)})
     return dict(slides=slides, duplicate_topics={k:v for k,v in topics.items() if len(v)>1}, media=media,
                 unparsed_media_count=len(media), geometry=geometry, contrast=violations, full_slide_rasters=rasters,
-                telemetry={**area_stats(all_colors), "bordered_container_count": borders}, sizes=sizes)
+                telemetry={**area_stats(all_colors), "bordered_container_count": borders}, sizes=sizes,
+                primary_anchor_count=first_view_anchors, font_issues=font_issues)
 
 # DOM text ranges avoid reporting parent/child boxes or adjacent inline spans as collisions.
-DOM_SCAN = r"""() => {
+DOM_SCAN = r"""forDiagnosis => {
   const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
   const style = e => getComputedStyle(e), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const colors = new Map(), margins = new Set(), rects = [], runs = [], lines=[];
-  let lastBlock;
+  const anchorSamples=[], sections=[];
+  let lastBlock, lastHeading;
   function rgba(value) {
     if (!colors.has(value)) {
       canvas.clearRect(0,0,1,1); canvas.fillStyle=value; canvas.fillRect(0,0,1,1);
@@ -289,6 +672,13 @@ DOM_SCAN = r"""() => {
     }
     return hex(rgb.map(v=>v+255*(1-alpha)));
   }
+  function sample(e, rect, fg, size) {
+    if (e.closest('nav,button,[aria-hidden="true"],[role="presentation"],[role="none"]')) return;
+    const x=Math.max(0,rect.left), y=Math.max(0,rect.top);
+    const right=Math.min(innerWidth,rect.right), bottom=Math.min(innerHeight,rect.bottom);
+    if (right<=x || bottom<=y) return;
+    anchorSamples.push({fg,size,box:[Math.floor(x),Math.floor(y),Math.ceil(right),Math.ceil(bottom)]});
+  }
   let node;
   while (node=walker.nextNode()) {
     const e=node.parentElement, text=node.textContent.trim();
@@ -302,7 +692,20 @@ DOM_SCAN = r"""() => {
     lastBlock=block; lines[lines.length-1]+=node.textContent;
     if (!text) continue;
     const css=style(e);
-    runs.push({text,fg:painted(e,rgba(css.color)),bg:painted(e,[0,0,0,0]),size:parseFloat(css.fontSize)});
+    const run={text,fg:painted(e,rgba(css.color)),bg:painted(e,[0,0,0,0]),size:parseFloat(css.fontSize)};
+    runs.push(run);
+    if (forDiagnosis) {
+      const heading=e.closest('h1,h2,h3,h4,h5,h6,[role="heading"]');
+      if (heading && heading!==lastHeading) {
+        sections.push({title:heading.innerText,body:[]});
+        lastHeading=heading;
+      } else if (!heading && sections.length) sections[sections.length-1].body.push(text);
+      const metric=/\d/.test(text) && (e.closest('[data-metric],.metric,.kpi,output') ||
+        (text.length<=32 && /^[$€£¥￥+−(\d-]/.test(text) && !e.closest('table,footer,aside')));
+      if (heading || e.closest('[data-headline],.headline') || metric || (run.size>=24 && text.length<=140)) {
+        for (const r of boxes) sample(e,r,painted(e,rgba(css.webkitTextFillColor)),run.size);
+      }
+    }
     for (let p=e;p;p=p.parentElement) {
       const s=style(p);
       if ([s.marginTop,s.marginLeft,s.marginBottom,s.marginRight].some(v=>parseFloat(v)<0)) margins.add(p);
@@ -320,7 +723,33 @@ DOM_SCAN = r"""() => {
   const items = sel => [...document.querySelectorAll(sel)].filter(visible).map(e=>e.innerText);
   const borders=[...document.body.querySelectorAll('*')].filter(e=>visible(e) && !e.closest('svg,img') &&
     ['Top','Right','Bottom','Left'].some(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length;
+  const painted_boxes=[...document.body.querySelectorAll('*')].filter(e=>visible(e) && !e.closest('svg'));
+  if (forDiagnosis) {
+    for (const e of document.querySelectorAll('svg :is(rect,path,circle,ellipse,line,polyline,polygon,text,use)')) {
+      if (!visible(e) || e.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+      const r=e.getBoundingClientRect(), s=style(e);
+      if (Math.max(r.width,r.height)<12) continue;
+      const plot=e.ownerSVGElement.getBoundingClientRect();
+      if (e.tagName==='rect' && e.nextElementSibling && r.width>=plot.width && r.height>=plot.height) continue;
+      for (const prop of ['fill','stroke']) {
+        if (s[prop]==='none' || s[prop].startsWith('url(') || (prop==='fill' && e.tagName==='line')) continue;
+        const ink=[...rgba(s[prop])];
+        ink[3]*=Number(s[prop+'Opacity']);
+        if (ink[3]===0) continue;
+        // A stroked line's geometry can have zero width or height.
+        const pad=prop==='stroke' ? parseFloat(s.strokeWidth)/2 : 0;
+        sample(e,{left:r.left-pad,right:r.right+pad,top:r.top-pad,bottom:r.bottom+pad},
+               painted(e,ink),e.tagName==='text' ? parseFloat(s.fontSize) : Math.max(r.width,r.height));
+      }
+    }
+  }
   return {runs, lines:lines.map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean),
+    shadow_count:painted_boxes.filter(e=>style(e).boxShadow!=='none').length,
+    gradient_count:painted_boxes.filter(e=>style(e).backgroundImage.includes('gradient')).length,
+    boxed_count:painted_boxes.filter(e=>!e.matches('img,tr,td,th,thead,tbody,tfoot,col,colgroup,caption') &&
+      ['Top','Right','Bottom','Left'].every(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length,
+    anchorSamples, sections,
+    scrollHeight:Math.max(document.body.scrollHeight,document.documentElement.scrollHeight),innerHeight,
     headings:items('h1,h2,h3,h4,h5,h6'), bullets:items('li'), overlaps,
     negative_margins:[...margins].map(e=>e.id||e.tagName), bordered_container_count:borders,
     scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),innerWidth};
@@ -372,22 +801,64 @@ def test_controls(page):
             dead.append(group)
     return dict(control_groups=len(meta), dead_controls=len(dead), dead_groups=dead)
 
-def html(path, action):
-    from playwright.sync_api import sync_playwright, Error
+def visible_anchor_count(image, samples):
+    """Match the foreground inside its rendered box and test contrast against nearby painted pixels."""
+    from PIL import Image
+    def colors(box):
+        patch = image.crop(box)
+        patch.thumbnail((128, 64), Image.Resampling.NEAREST)
+        return sorted(patch.getcolors(patch.width * patch.height), reverse=True)
+
+    count = 0
+    for sample in samples:
+        fg = bytes.fromhex(sample["fg"][1:])
+        x, y, right, bottom = sample["box"]
+        if not any(max(abs(a-b) for a,b in zip(rgb, fg)) <= 16 for _, rgb in colors((x,y,right,bottom))):
+            continue  # The nominal ink is transparent, clipped or occluded.
+        local = colors((max(0,x-3), max(0,y-3), min(image.width,right+3), min(image.height,bottom+3)))
+        # Solid SVG bars have little background inside their box. Include the immediately adjacent pixels.
+        if any(n >= 2 and salient_foreground(sample["fg"], "#"+bytes(rgb).hex(), sample["size"]) for n,rgb in local[:8]):
+            count += 1
+    return count
+
+def launch_chromium(pw):
+    from playwright.sync_api import Error
+    try:
+        return pw.chromium.launch()
+    except Error as exc:
+        if sys.platform != "darwin" or "bootstrap_check_in" not in str(exc):
+            raise
+        return pw.chromium.launch(args=["--single-process", "--no-zygote", "--in-process-gpu"])
+
+def html(path, action, medium=None, assets=None):
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch()
-        except Error as exc:
-            if sys.platform != "darwin" or "bootstrap_check_in" not in str(exc):
-                raise
-            browser = pw.chromium.launch(args=["--single-process", "--no-zygote", "--in-process-gpu"])
+        browser = launch_chromium(pw)
         try:
             page = browser.new_page(viewport={"width":1440, "height":900}, device_scale_factor=1)
+            if action == "diagnose":
+                styles = []
+                page.on("response", lambda r: styles.append(r) if r.request.resource_type == "stylesheet" and r.ok else None)
+                page.emulate_media(reduced_motion="reduce")
+            if medium == "print":
+                page.emulate_media(media="print")
             page.goto(path.resolve().as_uri(), wait_until="load")
             page.evaluate("document.fonts.ready")
-            data = page.evaluate(DOM_SCAN)
+            data = page.evaluate(DOM_SCAN, action == "diagnose")
+            if action == "diagnose":
+                safety = page.evaluate((ROOT / "scripts/visual_safety.js").read_text(encoding="utf-8"),
+                                       {r.url: r.text() for r in styles})
+                data.update(motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]))
+                if assets is not None:
+                    data["assets"], data["image_runs"] = companion("prism_assets").html_check(page, assets, contrast_ratio)
             if action != "extract-ir":
                 from PIL import Image
+                if action == "diagnose":
+                    samples = data.pop("anchorSamples")
+                    data["primary_anchor_count"] = 0
+                    if samples:
+                        with Image.open(BytesIO(page.screenshot(animations="disabled"))) as im:
+                            data["primary_anchor_count"] = visible_anchor_count(im.convert("RGB"), samples)
                 mask = page.add_style_tag(content="""img,svg,svg *{visibility:hidden!important}
                     *,*::before,*::after{-webkit-text-fill-color:transparent!important;text-shadow:none!important;
                     caret-color:transparent!important}""")
@@ -401,7 +872,7 @@ def html(path, action):
                         rgb = bytes(round(v*a/255+255-a) for v in (r,g,b))
                         colors["#"+rgb.hex().upper()] += count
                 data.update(area_stats(colors))
-            if action == "verify":
+            if action in ("verify", "diagnose") and medium not in STATIC_MEDIA:
                 data.update(test_controls(page))
             return data
         finally:
@@ -414,7 +885,7 @@ def extract_ir(path):
     path = Path(path)
     if path.suffix.lower() == ".pptx":
         data = deck(path)
-        return {**{k:data[k] for k in ("slides","media","unparsed_media_count","duplicate_topics")},
+        return {**{k:data[k] for k in ("slides","media","unparsed_media_count","duplicate_topics")}, "scope": "visible",
                 "fact_tuples":[f for s in data["slides"] for f in s["fact_tuples"]]}
     if path.suffix.lower() == ".html":
         data = html(path, "extract-ir")
@@ -445,12 +916,28 @@ def deconstruct(path):
     keys = ("ui_color_shares","ui_accent_share","neutral_share","scrollWidth","innerWidth","bordered_container_count")
     return {**{k:data[k] for k in keys}, "font_sizes_px":sorted({r["size"] for r in data["runs"]})}
 
-def coverage(text, facts):
+def fact_list(facts):
+    default_scope = None
     if isinstance(facts, dict):
+        default_scope = facts.get("scope")
+        if default_scope is not None and default_scope not in ("visible", "notes"):
+            raise ValueError("Fact scope must be visible or notes")
         facts = facts["fact_tuples"] if "fact_tuples" in facts else facts["facts"]
     if not isinstance(facts, list):
         raise ValueError("Expected a list of required facts")
-    def matches(term):
+    for fact in facts:
+        if not isinstance(fact, dict) or not isinstance(fact.get("id"), (str, int)):
+            raise ValueError("Each required fact needs an id")
+        if fact.get("scope", default_scope or "visible") not in ("visible", "notes"):
+            raise ValueError(f"Unknown scope for fact {fact['id']!r}; expected visible or notes")
+        if not any(key in fact for key in ("value", "text", "must_include")):
+            raise ValueError(f"Fact {fact['id']!r} needs value, text or must_include")
+    return [{"scope": default_scope, **fact} for fact in facts] if default_scope is not None else facts
+
+def coverage(visible, facts, notes="", legacy=False):
+    if isinstance(facts, dict):
+        facts = fact_list(facts)
+    def matches(term, text):
         if isinstance(term, dict):
             return re.search(term["regex"], text) is not None
         term = str(term)
@@ -465,12 +952,14 @@ def coverage(text, facts):
         except re.error:
             return False  # plain substrings may contain unmatched parentheses
     missing = []
+    sources = {"visible": visible, "notes": notes, None: visible + "\n" + notes if legacy and notes else visible}
     for fact in facts:
+        text = sources[fact.get("scope")]
         if "must_include" in fact:
             terms = fact["must_include"]
             if not isinstance(terms, list) or not terms:
                 raise ValueError(f"Expected nonempty must_include list for {fact['id']}")
-            found = all(matches(term) for term in terms)
+            found = all(matches(term, text) for term in terms)
         else:
             literal = str(fact["value"] if "value" in fact else fact["text"])
             if METRIC.fullmatch(literal):
@@ -481,74 +970,262 @@ def coverage(text, facts):
             missing.append(fact["id"])
     return dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0, required=len(facts), missing=missing)
 
-def verify(path, facts=None, brand=None):
+def verify(path, facts=None, brand=None, medium=None):
+    return _verify(path, facts, brand, medium=medium)[0]
+
+def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None):
+    """Return the verify report plus the raw scan and untruncated color shares (for diagnose)."""
     path = Path(path)
+    required = fact_list(json.loads(Path(facts).read_text(encoding="utf-8-sig"))) if facts is not None else []
+    legacy = brief is None and facts is not None and all("scope" not in f for f in required)
+    if brief is not None:
+        combined = {}
+        for fact in [*brief["facts"], *required]:
+            normalized = {"scope": "visible", **fact}
+            if fact["id"] in combined and combined[fact["id"]] != normalized:
+                raise ValueError(f"Conflicting definitions for fact {fact['id']!r}")
+            combined[fact["id"]] = normalized
+        required = list(combined.values())
+    notes = ""
     if path.suffix.lower() == ".pptx":
-        d = deck(path, visible_only=True)
+        d = deck(path, visible_only=True, asset_scan=assets is not None)
         text = "\n".join(s["text"] for s in d["slides"])
-        fact_text = "\n".join(text_part for s in d["slides"] for text_part in (s["text"], s["notes"]))
+        fact_text = text if legacy else "\n".join(s["visible_text"] for s in d["slides"])
+        notes = "\n".join(s["notes"] for s in d["slides"])
         errors, sizes, telemetry = d["contrast"], d["sizes"], d["telemetry"]
+        if assets is not None:
+            d["assets"], covered = companion("prism_assets").deck_check(
+                path, assets, d["slides"], contrast_ratio, companion("prism_review").render_pages)
+            errors = [err for err in errors if err["location"] not in covered]
         geometry = dict(passed=not d["geometry"], issues=d["geometry"], full_slide_rasters=d["full_slide_rasters"])
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
         live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
     elif path.suffix.lower() == ".html":
-        d = html(path, "verify")
+        d = html(path, "diagnose" if diagnosing else "verify", medium, assets)
         fact_text = text = "\n".join(d["lines"])
         sizes = [r["size"] for r in d["runs"]]
-        errors = [issue for r in d["runs"] if (issue := contrast_issue(r["text"], r["fg"], r["bg"], r["size"]))]
+        image_runs = d.get("image_runs", ())
+        errors = [issue for i,r in enumerate(d["runs"]) if i not in image_runs and
+                  (issue := contrast_issue(r["text"], r["fg"], r["bg"], r["size"]))]
         geometry = {k:d[k] for k in ("scrollWidth","innerWidth","negative_margins","overlaps")}
         geometry["passed"] = d["scrollWidth"]<=d["innerWidth"] and not (d["overlaps"] or d["negative_margins"])
-        live = {k:d[k] for k in ("control_groups","dead_controls","dead_groups")}
-        live["passed"] = not d["dead_controls"]
+        if medium in STATIC_MEDIA:
+            live = dict(passed=True, applicable=False, reason=f"Controls are not operated in {medium} media")
+        else:
+            live = {k:d[k] for k in ("control_groups","dead_controls","dead_groups")}
+            live["passed"] = not d["dead_controls"]
         telemetry = {k:d[k] for k in ("ui_color_shares","ui_accent_share","neutral_share","bordered_container_count")}
     else:
         raise ValueError("verify accepts .pptx or .html")
-    required = json.loads(Path(facts).read_text(encoding="utf-8-sig")) if facts is not None else []
-    checks = dict(fact_coverage=coverage(fact_text, required), contrast_floor=dict(passed=not errors, issues=errors),
+    checks = dict(fact_coverage=coverage(fact_text, required, notes, legacy), contrast_floor=dict(passed=not errors, issues=errors),
                   geometry_integrity=geometry, editability_or_liveness=live)
+    if assets is not None:
+        checks["assets"] = d["assets"]
     telemetry.update(font_scale_ratio=max(sizes)/min(sizes) if sizes and min(sizes)>0 else None,
                      word_count=len(re.findall(r"[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+", text)))
     if brand:
         accent = brand_rules(brand)["palette"]["accent"]
         telemetry.update(brand=brand, brand_accent=accent, brand_accent_share=telemetry["ui_color_shares"].get(accent, 0))
-    telemetry["ui_color_shares"] = dict(list(telemetry["ui_color_shares"].items())[:32])
-    return dict(all_passed=all(c["passed"] for c in checks.values()), boundary_checks=checks, aesthetic_telemetry=telemetry)
+    shares = telemetry["ui_color_shares"]
+    telemetry["ui_color_shares"] = dict(list(shares.items())[:32])
+    return dict(all_passed=all(c["passed"] for c in checks.values()), boundary_checks=checks, aesthetic_telemetry=telemetry), d, shares
+
+EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐⭕]")
+OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}
+
+def signals(path, d, shares, report):
+    """Scenario-free measurements that diagnostics compare against scenario-dependent thresholds."""
+    t = report["aesthetic_telemetry"]
+    hsv = {k: colorsys.rgb_to_hsv(*(v / 255 for v in bytes.fromhex(k[1:]))) for k in shares}
+    chroma = {k: share for k, share in shares.items() if max(bytes.fromhex(k[1:])) - min(bytes.fromhex(k[1:])) >= 32}
+    buckets = Counter()
+    for k, share in chroma.items():
+        buckets[int(hsv[k][0] * 12) % 12] += share
+    ground = next(iter(shares), None)  # area_stats orders shares by area
+    out = dict(ui_accent_share=t["ui_accent_share"], chromatic_hue_count=sum(v >= .002 for v in buckets.values()),
+               default_violet_share=round(sum(share for k, share in chroma.items()
+                                              if 235 <= hsv[k][0] * 360 <= 295 and hsv[k][1] >= .35 and hsv[k][2] >= .45), 6),
+               ground_luminance=round(luminance(ground), 4) if ground else None, pure_black_share=shares.get("#000000", 0),
+               font_scale_ratio=t["font_scale_ratio"])
+    if path.suffix.lower() == ".pptx":
+        views, titles = max(1, len(d["slides"])), [s["title"] for s in d["slides"] if s["title"].strip()]
+        sections = [(s["title"], s["text"].replace(s["title"], "", 1)) for s in d["slides"] if s["title"].strip()]
+        with ZipFile(path) as package:
+            parts = {i.filename: package.read(i) for i in package.infolist()
+                     if re.fullmatch(r"ppt/(slides/slide|charts/chart)\d+\.xml", i.filename)}
+        charts = [x for name, x in parts.items() if name.startswith("ppt/charts/")]
+        slide_xml = [x for name, x in parts.items() if name.startswith("ppt/slides/")]
+        run = best = 0
+        for prev, cur in zip([None] + d["slides"], d["slides"]):
+            sig = lambda s: s and (s["shape_count"], s["native_charts"], s["native_tables"], s["media_images"])
+            run = run + 1 if prev and sig(prev) == sig(cur) else 1
+            best = max(best, run)
+        from lxml import etree
+        ns = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+              "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+        boxed = "//p:sp[p:spPr/a:prstGeom[@prst='rect' or @prst='roundRect']][p:spPr/a:ln[not(a:noFill)]]"
+        out.update(boxed_per_view=round(sum(len(etree.fromstring(x).xpath(boxed, namespaces=ns)) for x in slide_xml) / views, 3),
+                   shadow_count=sum(x.count(b"outerShdw") for x in slide_xml),
+                   gradient_count=sum(len(re.findall(rb"<(?:\w+:)?gradFill[ >]", x)) for x in slide_xml),
+                   legend_charts=sum(bool(re.search(rb"<(?:\w+:)?legend[ >]", x)) and len(re.findall(rb"<(?:\w+:)?ser>", x)) <= 5
+                                     for x in charts),
+                   layout_repeat_run=best)
+    else:
+        views, titles = max(1.0, d["scrollHeight"] / d["innerHeight"]), [h for h in d["headings"] if h.strip()]
+        sections = [(s["title"], " ".join(s["body"])) for s in d["sections"]]
+        out.update(boxed_per_view=round(d["boxed_count"] / views, 3), shadow_count=d["shadow_count"],
+                   gradient_count=d["gradient_count"], legend_charts=None, layout_repeat_run=None)
+    # Assess titles against the evidence in their own slide or section. Periods alone aren't quantities.
+    quantitative_titles = [title for title, body in sections if METRIC.search(PERIOD.sub("", REFERENCE_NUMBER.sub("", body)))]
+    out.update(words_per_view=round(t["word_count"] / views, 1), primary_anchor_count=d["primary_anchor_count"],
+               topic_title_share=(round(sum(not re.search(r"\d", s) for s in quantitative_titles) / len(quantitative_titles), 3)
+                                 if quantitative_titles else None),
+               emoji_heading_count=sum(bool(EMOJI.search(s)) for s in titles))
+    return out
+
+def boundary_findings(checks, axes):
+    medium_note = {"projector": "; a projector washes it out for the whole room", "print": "; print loses further tone range"}
+    out = []
+    for key, fid in {**BOUNDARY, **({"assets":"B-assets"} if "assets" in checks else {})}.items():
+        c = checks[key]
+        if c["passed"]:
+            continue
+        if key == "contrast_floor":
+            worst = min(c["issues"], key=lambda i: i["ratio"])
+            measured = f"{len(c['issues'])} text runs under the WCAG floor; worst {worst['ratio']}:1 < {worst['minimum']}:1"
+            why = "Text under the floor is unreadable for low-vision readers in any scenario" + medium_note.get(axes.get("medium"), "") + "."
+            fix = "Widen the ink/ground lightness gap (about 50 tone units for 4.5:1); never lower the floor."
+        elif key == "fact_coverage":
+            measured = f"coverage {c['coverage']:.0%}; missing {', '.join(map(str, c['missing']))}"
+            why = "A required fact is missing from its delivery scope."
+            fix = "Restore each fact on the visible surface or in its explicitly required speaker notes."
+        elif key == "geometry_integrity":
+            issues = c["issues"] if "issues" in c else [*c["overlaps"], *c["negative_margins"]] + (
+                ["horizontal_overflow"] if c["scrollWidth"] > c["innerWidth"] else [])
+            measured = f"{len(issues)} geometry issues"
+            why = "Overflow, collisions or undeclared CJK fonts break reading order and read as unfinished work."
+            fix = "Fit every element inside its canvas without collisions; declare an East Asian font on CJK runs."
+        elif key == "assets":
+            measured = ", ".join(f"{i['id']}: {i['issue']}" for i in c["issues"])
+            why = "The reader cannot attribute the image, distinguish an illustration, or read its overlaid text."
+            fix = "Bind each photo and its visible credit, label generated illustrations, and raise image-overlay contrast to 4.5:1."
+        else:
+            measured = f"dead_controls={c.get('dead_controls', 0)}, full_slide_rasters={c.get('full_slide_rasters', 0)}"
+            why = "A control that changes nothing, or a slide that is one picture, breaks trust and editability."
+            fix = "Wire every control to a visible state change or remove it; rebuild raster slides as native objects."
+        out.append(dict(id=fid, severity="boundary", mechanism="hard-boundary", measured=measured,
+                        why_it_hurts_scenario=why, causal_fix=fix, waivable=False, confidence="measured"))
+    return out
+
+def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None):
+    """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
+    known, waived = {d["id"] for d in causal()["diagnostics"]} | set(SAFETY_RULES), []
+    for item in waive:
+        fid, sep, reason = item.partition(":")
+        if fid in BOUNDARY.values() or fid == "B-assets":
+            raise ValueError(f"{fid} is a hard boundary and cannot be waived")
+        if fid not in known or not reason.strip():
+            raise ValueError(f"--waive expects <diagnostic id>:<reason>; got {item!r}; valid ids: {', '.join(sorted(known))}")
+        waived.append({"id": fid, "reason": reason})
+    path = Path(path)
+    manifest = companion("prism_assets").read_manifest(assets) if assets is not None else None
+    report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True, assets=manifest)
+    measured = signals(path, raw, shares, report)
+    hits = []
+    for fid, (metric, why, fix) in SAFETY_RULES.items():
+        locations = raw.get(metric, [])
+        if locations:
+            hits.append(dict(id=fid, severity="major", mechanism="accessibility", measured=" | ".join(locations),
+                             why_it_hurts_scenario=why, causal_fix=fix, waivable=True, confidence="measured"))
+    for rule in causal()["diagnostics"]:
+        value = measured[rule["metric"]]
+        scene = next((terms for _, terms in rule["_when"] if holds(terms, axes)), None)
+        if value is None or scene is None or any(holds(c, axes) for c in rule["_skip"]) or not OPS[rule["op"]](value, rule["value"]):
+            continue
+        context = ", ".join(f"{a}={axes[a]}" for a, _ in scene)
+        hits.append(dict(id=rule["id"], severity=rule["severity"], mechanism=rule["mechanism"],
+                         measured=f"{rule['metric']}={round(value, 4):g}; flagged when {rule['op']} {rule['value']:g}",
+                         why_it_hurts_scenario=(f"For {context}: " if context else "") + rule["harm"].format(value=value),
+                         causal_fix=rule["fix"], waivable=True, confidence=rule["confidence"]))
+    hits.sort(key=lambda f: f["severity"] != "major")
+    waived_ids = {w["id"] for w in waived}
+    checks = report["boundary_checks"]
+    findings = boundary_findings(checks, axes) + [f for f in hits if f["id"] not in waived_ids]
+    return {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
+            "findings": findings, "waived": waived, "omitted": []}
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
-    for name in ("deconstruct", "extract-ir", "verify", "lookup"):
+    review = subs.add_parser("inspect", help="Render a local contact sheet or validate a pixel review")
+    mode = review.add_mutually_exclusive_group(required=True)
+    mode.add_argument("path", nargs="?", type=Path)
+    mode.add_argument("--scores", type=Path)
+    review.add_argument("--brief", type=Path)
+    review.add_argument("--out-dir", type=Path)
+    for name in ("deconstruct", "extract-ir", "verify", "lookup", "diagnose"):
         sub = subs.add_parser(name)
         if name == "lookup":
-            sub.add_argument("--surface", choices=("ppt","html"), required=True)
+            sub.add_argument("--surface", choices=("ppt","html"))
             sub.add_argument("--intent", default="")
             sub.add_argument("--flags", default="")
+            sub.add_argument("--explain", metavar="RULE_ID", help="full record of a mechanism, R-rule, D-rule or brand:<name>")
         else:
             sub.add_argument("path", type=Path)
-        if name in ("verify", "lookup"):
+        if name in ("lookup", "diagnose"):
+            sub.add_argument("--axes", help="comma list of axis=value: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in AXES.items()))
+            sub.add_argument("--brief", type=Path, help="JSON with reader, axes, evidence, facts and unknowns")
+        if name in ("verify", "lookup", "diagnose"):
             sub.add_argument("--brand")
-        if name in ("verify", "extract-ir"):
+        if name in ("verify", "extract-ir", "diagnose"):
             sub.add_argument("--out", type=Path)
-        if name == "verify":
+        if name in ("verify", "diagnose"):
             sub.add_argument("--facts", type=Path)
+        if name == "diagnose":
+            sub.add_argument("--waive", action="append", default=[], metavar="D-ID:REASON")
+            sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
+        if name == "verify":
+            sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium for HTML hard checks")
     args = parser.parse_args(argv)
+    if args.action == "lookup" and not (args.surface or args.explain):
+        parser.error("lookup requires --surface (or --explain RULE_ID)")
     try:
-        if args.action == "lookup":
+        if args.action in ("lookup", "diagnose"):
+            brief = read_brief(args.brief) if args.brief else None
+            axes = {**(brief["axes"] if brief else {}), **parse_axes(args.axes or "")}
+        if args.action == "inspect":
+            prism_review = companion("prism_review")
+            if args.scores:
+                if args.brief or args.out_dir:
+                    parser.error("--brief and --out-dir apply only when rendering an artifact")
+                result = prism_review.assess(args.scores)
+            else:
+                result = prism_review.prepare(args.path, read_brief(args.brief) if args.brief else None,
+                                              args.out_dir or args.path.parent / "inspect_out", launch_chromium)
+        elif args.action == "lookup" and args.explain:
+            result = explain(args.explain)
+        elif args.action == "lookup" and (args.axes is not None or brief is not None):
+            result = lookup_axes(args.surface, axes, args.intent, args.flags, args.brand, brief["evidence"] if brief else None)
+        elif args.action == "lookup":
             result = lookup(args.surface, args.intent, args.flags, args.brand)
+        elif args.action == "diagnose":
+            result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets)
         elif args.action == "verify":
-            result = verify(args.path, args.facts, args.brand)
+            result = verify(args.path, args.facts, args.brand, args.medium)
         elif args.action == "extract-ir":
             result = extract_ir(args.path)
         else:
             result = deconstruct(args.path)
-        output = compact(result) if args.action=="lookup" else json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
+        output = compact(result) if args.action in ("lookup", "diagnose") else json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
+        if args.action == "lookup" and len(output.encode("utf-8")) > WIRE_LIMIT:
+            raise ValueError("This full custom catalog record exceeds the lookup byte budget. Shorten the source entry.")
         if getattr(args, "out", None):
             args.out.write_text(output+"\n", encoding="utf-8")
         else:
             print(output)
     except (OSError, ImportError, ValueError, KeyError, BadZipFile, re.error) as exc:
         parser.exit(2, f"prism: {exc}\n")
-    return int(args.action == "verify" and not result["all_passed"])
+    return int(args.action in ("verify", "diagnose") and not result["all_passed"])
 
 if __name__ == "__main__":
     sys.exit(main())

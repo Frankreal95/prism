@@ -1,0 +1,44 @@
+[
+ {
+  "file": "lookup_v1_1.json",
+  "surface": "ppt",
+  "intent": "",
+  "flags": "",
+  "brand": ""
+ },
+ {
+  "file": "lookup_v1_2.json",
+  "surface": "html",
+  "intent": "",
+  "flags": "",
+  "brand": ""
+ },
+ {
+  "file": "lookup_v1_3.json",
+  "surface": "ppt",
+  "intent": "delta attribution bridge",
+  "flags": "",
+  "brand": "keynote-signal"
+ },
+ {
+  "file": "lookup_v1_4.json",
+  "surface": "html",
+  "intent": "triage dense dashboard",
+  "flags": "",
+  "brand": "obsidian-precision"
+ },
+ {
+  "file": "lookup_v1_5.json",
+  "surface": "ppt",
+  "intent": "drivers attribution waterfall bridge kpi trend",
+  "flags": "two_periods_only",
+  "brand": "editorial-research"
+ },
+ {
+  "file": "lookup_v1_6.json",
+  "surface": "html",
+  "intent": "research long read scroll",
+  "flags": "no_drivers",
+  "brand": ""
+ }
+]

@@ -17,16 +17,16 @@
   <img src="docs/assets/hero-compare.png" alt="左：紫色渐变 AI 落地页；右：同一组事实经 Prism 重建为暗色决策备忘录" width="100%">
 </p>
 
-| `< 2 KB` | `1.08 ms` | `0% → 100%` | `100%` |
+| `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` |
 |:---:|:---:|:---:|:---:|
-| 单次检索占用的上下文（不用整包加载 62 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.01 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
+| 单次检索占用的上下文（不用整包加载 162 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
 
 ## 为什么模板会拖累前沿模型
 
 模板就是模具：固定类名、锁死版式、套用别人的审美。弱模型套上去显得平庸，强模型套上去也一样平庸。Prism 不做模具，做的是透镜。
 
 - **放大器宪章：只放大，不设笼。** Prism 提供像素级物理规律（WCAG 对比度、字阶比、强调色面积配额），以及写明成立机制和 `when_not_to_use` 避坑警报的标杆透镜。不规定任何类名，不借用任何品牌色值。模型可以融合、重构甚至推翻任何一条参考。
-- **先起草，再查参考（Draft-Before-Consult）。** 智能体先锁定事实，独立搭好叙事主线或信息架构，碰到具体难点再定向跑 `lookup`。参考只用来打磨草稿，不替代草稿。
+- **材料与读者优先（Material-First + Audience-First）。** 先读原件与委托，把读者动作、必须同看的证据和成功条件写进第二次生成指令，再据此起草。遇到表达难点时可用 `lookup --brief`，只返回材料满足前提的透镜，结果可以为空。
 - **硬边界与软镜像分离。** `verify` 只拦客观错误：事实缺失、对比度低于 4.5:1、溢出或文字重叠、整页位图、点了没反应的按钮。任何一项不过就退出码 1。审美相关的指标（色彩占比、强调色配额、字阶、卡片数）只作为遥测数据返回，由模型对照截图自己判断。
 
 ## 谁适合用 Prism？
@@ -37,7 +37,7 @@
 |---|---|---|---|
 | **咨询顾问与分析师** | `用 prism 把 q3-board.pptx 重排成高管级 deck，所有数字一个不能丢，保持原生可编辑，品牌用 keynote-signal。` | 灰字配灰底，对比度不到 4.5:1；整页罗列要点；截图直接糊成整页 | 对比度违规 **8 → 0**；原生对象 **26 → 50**；整页位图 0 张 |
 | **创业者与独立开发者** | `用 prism 把这个融资落地页改成投资人能自己调参数的决策推演台，品牌用 obsidian-precision。` | 紫色渐变、emoji 功能卡；筛选按钮和 CTA 点了没反应 | 死控件组 **3/3 → 0/7**；高饱和紫色像素占比 **64.2% → 0%** |
-| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KB（对比 62 KB）**；冷启动 **1.08 ms**；任一项不过就退出码 1 |
+| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KiB（对比 162 KB）**；冷启动 **1.09 ms**；任一项不过就退出码 1 |
 | **品牌团队** | `用 prism 加载我们的品牌 yaml，强调色只用来标状态并守住面积配额，最后报告 brand_accent_share。` | 品牌色要么完全缺席，要么铺满背景，什么都不突出 | 案例 1 品牌强调色占比 **0% → 2.29%**，在 keynote-signal 的 ≤ 10% 配额内 |
 
 ## 三个案例：改造前后对比
@@ -95,14 +95,14 @@
 | *遥测：* 字阶比 | 3.14 | 16.80 | 4.33 | 4.33 | 1.50 | 4.67 |
 | *遥测：* 词数 | 228 | 351 | 125 | 473 | 415 | 524 |
 
-`examples/` 中的公司和数字均为虚构，改造前文件是可复现的基线。遥测在采样像素前会遮掉文字，所以只用在文字上的强调色（如案例 2 标题里的天蓝色）会记为 0%。这是预期行为：遥测只供参考，从不拦截交付。
+`examples/` 中的公司和数字均为虚构，改造前文件是可复现的基线。背景面积采样会遮掉文字和 SVG，所以案例 2 的标题对强调色面积的贡献为 0%。首屏焦点诊断会另行采样可见前景，判断标题、指标或图形是否突出。
 
 ## 一键安装
 
 ```bash
 git clone https://github.com/Frankreal95/prism.git prism && cd prism
 ./install.sh --all          # 一次装进 Claude Code、Codex、Antigravity、Cursor
-python3 -m pip install python-pptx Pillow PyYAML playwright && python3 -m playwright install chromium
+python3 -m pip install python-pptx "Pillow>=10.1" PyYAML playwright jsonschema && python3 -m playwright install chromium
 ```
 
 | 参数 | 安装位置 |
@@ -119,21 +119,33 @@ python3 -m pip install python-pptx Pillow PyYAML playwright && python3 -m playwr
 
 ```bash
 python3 skill/scripts/prism.py extract-ir  deck.pptx --out ir.json        # 锁定标题、指标与事实元组（.pptx/.html/.md/.txt）
-python3 skill/scripts/prism.py lookup      --surface ppt --intent "kpi trend" --brand keynote-signal   # 前 3 个透镜，< 2 KB JSON
+python3 skill/scripts/prism.py lookup      --surface ppt --intent "kpi trend" --brand keynote-signal   # 前 3 个透镜，< 2 KiB JSON
 python3 skill/scripts/prism.py deconstruct page.html                       # 实测色块、字色、留白与字号
 python3 skill/scripts/prism.py verify      out.pptx --facts facts.json --brand keynote-signal          # 硬闸门，不过则退出码 1
+python3 skill/scripts/prism.py lookup      --surface ppt --axes "audience=exec,task=decide,medium=projector"   # 场景因果模式，恒 < 2048 B
+python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # 单条完整因果记录
+python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
+python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # 一次测量同时完成硬检查与场景诊断
 ```
+
+PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `pdftoppm` 需在 PATH 中。
 
 | 命令 | 输入 | 输出 |
 |---|---|---|
 | `extract-ir` | `.pptx`、`.html`、`.md`、`.txt` | 标题、要点、指标词元、事实元组 |
 | `lookup` | `--surface ppt\|html`、`--intent`、`--flags`、`--brand` | 前 3 个透镜 + 品牌规则，紧凑 JSON |
 | `deconstruct` | `.pptx`、`.html` 或设计系统目录 | 色彩占比、字体、留白、容器数 |
-| `verify` | `.pptx` 或 `.html`、`--facts`、`--brand` | `boundary_checks`（硬拦截）+ `aesthetic_telemetry`（软镜像） |
+| `verify` | `.pptx` 或 `.html`、`--facts`、`--brand`、`--medium` | 硬边界与遥测。打印 HTML 可指定 `--medium print`。 |
+| `lookup --axes` 或 `--brief` | 场景轴及可选的意图、标志与品牌，brief 可声明透镜前提的正面证据 | 最多展开 3 条机制，返回 0–2 张透镜、品牌摘要和全部适用裁定。UTF-8 含换行小于 2048 字节。 |
+| `lookup --explain` | 机制 id、`R1`–`R6`、`D-*` 或 `brand:<名>` | 单条完整因果记录 |
+| `diagnose` | `.pptx` 或 `.html`、`--brief`、`--axes`、`--facts`、`--assets`、`--brand`、`--waive D-id:理由` | 完整保留硬失败、未豁免发现与豁免理由。硬检查失败时退出码为 1。 |
+| `inspect` | `.html` 或 `.pptx`、`--brief`、`--out-dir`，或 `--scores FILE` | 本地渲染接触表、审阅提示与评分 schema，按五维及页码坐标验收，记录独立审阅状态和最多两轮返工。 |
+
+Brief 包含 `reader`、`axes`、`evidence`、`facts`、`unknowns`。其中事实默认核对可见文字，指定 `"scope":"notes"` 可专查 PPT 备注。单独传完全未标作用域的旧 `--facts` 文件时，沿用案例审计的历史口径。[Brief 示例与工作流](skill/SKILL.md)
 
 内置品牌包：`editorial-research`（研究机构白纸 + 钴蓝）、`obsidian-precision`（近黑底 + 单一天蓝强调）、`keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 yaml 即可。
 
-**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。62 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数。1.08 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数。
+**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。162 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数。
 
 ## 许可证
 

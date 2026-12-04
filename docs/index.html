@@ -173,7 +173,7 @@
   .fine code { font-family: var(--mono); color: var(--ink); }
 
   /* cli */
-  .cli { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--hairline); }
+  .cli { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--hairline); }
   .cli > div { padding: 24px; background: var(--surface); }
   .cli > div + div { border-left: 1px solid var(--hairline); }
   .cli code { font: 600 15px/1.4 var(--mono); color: var(--ink); }
@@ -213,12 +213,12 @@
 
     <div class="kpis">
       <div class="kpi">
-        <div class="num">&lt; 2 KB <small>vs 62 KB</small></div>
-        <p>Per-query context: one <code>lookup</code> returns 1.8–1.9 KB instead of loading the 62 KB skill corpus.</p>
+        <div class="num">&lt; 2 KiB <small>vs 162 KB</small></div>
+        <p>A causal <code>lookup</code> includes the winning mechanism IDs in fewer than 2048 UTF-8 bytes.</p>
       </div>
       <div class="kpi">
         <div class="num">1.08 <small>ms</small></div>
-        <p>Median cold lookup, catalog parse included (n=25). Warm calls: 0.01 ms.</p>
+        <p>Median cold lookup, catalog parse included (n=25). Warm calls: 0.02 ms.</p>
       </div>
       <div class="kpi">
         <div class="num">0% <span class="to">→</span> 100%</div>
@@ -248,9 +248,9 @@
         <p>Prism ships pixel physics (contrast, type-scale ratios, accent area budgets) and benchmark lenses with <code>when_not_to_use</code> warnings — zero fixed class names, zero borrowed colors. The model may fuse, rebuild or overrule any lens.</p>
       </div>
       <div>
-        <div class="label">Draft-Before-Consult</div>
-        <h3>Thesis first, references second</h3>
-        <p>The agent locks facts, drafts its own narrative arc or information architecture, and only then runs a targeted <code>lookup</code> for the specific problem it hit. References sharpen a draft; they never replace one.</p>
+        <div class="label">Material and audience</div>
+        <h3>What must the reader do?</h3>
+        <p>Read the sources, identify the reader’s action and write a brief with the evidence they need to succeed. Draft from it. Consult a lens when the material supports its use.</p>
       </div>
       <div>
         <div class="label">Boundary vs Mirror</div>
@@ -401,7 +401,7 @@
         <dl>
           <dt>Prompt</dt><dd class="prompt">Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.</dd>
           <dt>Breaks without</dt><dd>Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code.</dd>
-          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KB vs 62 KB</b>; <b>1.08 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
+          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KiB vs 162 KB</b>; <b>1.09 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
         </dl>
       </div>
       <div class="persona">
@@ -455,7 +455,7 @@
         </tbody>
       </table>
     </div>
-    <p class="fine">Brands: C1 <code>keynote-signal</code>, C2 <code>obsidian-precision</code>, C3 <code>editorial-research</code>. All companies and figures in the examples are fictional; the "before" files are reproducible baselines shipped in <code>examples/</code>. Telemetry masks text before sampling pixels, so an accent used only in text (Case 2 headline) reads as 0% — the mirror informs judgment, it never blocks.</p>
+    <p class="fine">C1 uses <code>keynote-signal</code>, C2 <code>obsidian-precision</code> and C3 <code>editorial-research</code>. The companies and figures are fictional. The reproducible baselines are in <code>examples/</code>. Background-area sampling masks text and SVG. The Case 2 headline contributes 0% to that measure. The anchor diagnostic samples its visible foreground separately.</p>
   </div>
 </section>
 
@@ -464,15 +464,16 @@
     <div class="head">
       <div class="label">05 · CLI</div>
       <div>
-        <h2>Four commands. JSON out.</h2>
-        <p>Run via <code>python3 skill/scripts/prism.py &lt;command&gt;</code>. Needs python-pptx, Pillow, PyYAML and Playwright Chromium for HTML checks.</p>
+        <h2>The Prism CLI</h2>
+        <p>Run via <code>python3 skill/scripts/prism.py &lt;command&gt;</code>. HTML rendering uses Playwright Chromium. For PPTX review, install LibreOffice and Poppler. Score validation uses jsonschema.</p>
       </div>
     </div>
     <div class="cli">
       <div><code>extract-ir</code><p>Lock facts from a .pptx, .html, .md or .txt: headings, bullets, metric tokens, fact tuples.</p></div>
-      <div><code>lookup</code><p>Rank the top 3 lenses for a surface and intent, with brand rules. Under 2 KB per call.</p></div>
+      <div><code>lookup</code><p>Use <code>--brief</code> to find mechanisms and lenses supported by the material. Use <code>--explain</code> to read a winning mechanism in full.</p></div>
       <div><code>deconstruct</code><p>Measure fills, font colors, whitespace and type sizes of an existing deck or page.</p></div>
-      <div><code>verify</code><p>Hard boundary checks plus telemetry mirror. Exit code 1 if any boundary fails.</p></div>
+      <div><code>diagnose</code><p>Run hard checks and scenario diagnostics together. Supply <code>--assets</code> to check credits and image-overlay contrast. Use <code>verify</code> for hard checks alone. Both exit 1 on a hard failure.</p></div>
+      <div><code>inspect</code><p>Render the numbered local contact sheet. Validate five scores and coordinate-level observations with <code>--scores</code>.</p></div>
     </div>
   </div>
 </section>

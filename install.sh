@@ -64,7 +64,7 @@ done
 
 cat <<MSG
 
-Runtime deps:  python3 -m pip install python-pptx Pillow PyYAML playwright && python3 -m playwright install chromium
+Runtime deps:  python3 -m pip install python-pptx "Pillow>=10.1" PyYAML playwright jsonschema && python3 -m playwright install chromium
 Smoke test:    python3 "$last/scripts/prism.py" lookup --surface ppt --intent "kpi trend"
 MSG
 exit $status
