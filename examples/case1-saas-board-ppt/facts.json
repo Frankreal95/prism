@@ -1,0 +1,11 @@
+[
+  {"id": "company", "value": "VeloCloud Analytics"},
+  {"id": "period", "value": "Q3 2026"},
+  {"id": "arr", "value": "$18.4M"},
+  {"id": "arr_growth", "must_include": ["+42%", "YoY"]},
+  {"id": "nrr", "value": "118%"},
+  {"id": "gross_margin", "value": "79.2%"},
+  {"id": "cac_payback", "value": "14.2 mo"},
+  {"id": "net_burn", "value": "-$1.1M"},
+  {"id": "q4_ask", "must_include": ["$2.4M", "Enterprise"]}
+]

@@ -1,0 +1,13 @@
+[
+  {"id": "title", "value": "2026 Global AI Inference Economics"},
+  {"id": "sovereign", "value": "Sovereign Cloud"},
+  {"id": "cost_decline", "must_include": ["-68%", "YoY", "per million tokens"]},
+  {"id": "power_density", "value": "42 kW/rack"},
+  {"id": "region_us", "value": "US"},
+  {"id": "region_eu", "value": "EU"},
+  {"id": "region_apac", "value": "APAC"},
+  {"id": "region_latin_america", "value": "Latin America"},
+  {"id": "tier_hyperscale", "value": "Hyperscale public cloud"},
+  {"id": "tier_sovereign", "value": "Sovereign cloud"},
+  {"id": "tier_onprem", "value": "On-prem & colocation"}
+]

@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism — Stop Handcuffing Frontier Models with Rigid Templates</title>
+<meta name="description" content="Prism gives AI agents design physics, benchmark lenses and a hard verification gate for native PPTX and live HTML — instead of rigid templates.">
+<style>
+  :root {
+    /* obsidian-precision brand pack (skill/brands/obsidian-precision.yaml) */
+    --ground: #0B0D12;
+    --surface: #13161E;
+    --raised: #1A1E28;
+    --hairline: #262B36;
+    --ink: #F7F8F8;
+    --muted: #9BA0A9;
+    --accent: #38BDF8;
+    --positive: #4ADE80;
+    --negative: #F87171;
+    --sans: "Inter", "Helvetica Neue", "PingFang SC", -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    --w: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font: 400 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  a { color: var(--ink); text-decoration-color: var(--hairline); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .wrap { max-width: var(--w); margin: 0 auto; padding: 0 40px; }
+  .label { font: 500 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  /* top bar */
+  header.bar { border-bottom: 1px solid var(--hairline); }
+  header.bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  .brand { font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-weight: 400; }
+  nav.links { display: flex; gap: 28px; font-size: 14px; }
+  nav.links a { color: var(--muted); text-decoration: none; }
+  nav.links a:hover { color: var(--ink); }
+
+  /* hero */
+  .hero { padding: 88px 0 72px; }
+  .hero h1 { font-size: 64px; line-height: 1.2; letter-spacing: -.035em; font-weight: 750; margin: 20px 0 24px; max-width: 980px; }
+  .hero h1 em { font-style: normal; color: var(--accent); display: block; }
+  .hero p.lede { font-size: 20px; line-height: 1.5; color: var(--muted); max-width: 760px; margin: 0 0 36px; }
+  .hero p.lede b { color: var(--ink); font-weight: 600; }
+  .install { display: inline-flex; align-items: stretch; border: 1px solid var(--hairline); background: var(--surface); }
+  .install code { font: 500 15px/1 var(--mono); padding: 16px 20px; color: var(--ink); display: flex; align-items: center; gap: 12px; }
+  .install code .prompt { color: var(--muted); }
+  .install button {
+    font: 600 13px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase;
+    border: 0; border-left: 1px solid var(--hairline); background: var(--raised); color: var(--ink);
+    padding: 0 20px; cursor: pointer; min-width: 132px;
+  }
+  .install button:hover { background: var(--hairline); }
+  .install button.done { color: var(--positive); }
+  .install-note { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .install-note code { font-family: var(--mono); color: var(--ink); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 64px; border-top: 1px solid var(--hairline); }
+  .kpi { padding: 28px 24px 0 0; }
+  .kpi + .kpi { padding-left: 24px; border-left: 1px solid var(--hairline); }
+  .kpi .num { font-size: 40px; font-weight: 700; letter-spacing: -.03em; line-height: 1.2; white-space: nowrap; }
+  .kpi .num small { font-size: 20px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .kpi .num .to { color: var(--accent); }
+  .kpi p { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+  /* sections */
+  section.block { padding: 96px 0; border-top: 1px solid var(--hairline); }
+  .head { display: grid; grid-template-columns: 240px 1fr; gap: 40px; margin-bottom: 48px; }
+  .head h2 { font-size: 40px; line-height: 1.12; letter-spacing: -.025em; margin: 0 0 14px; font-weight: 700; }
+  .head p { margin: 0; color: var(--muted); font-size: 17px; max-width: 760px; }
+
+  /* why: charter */
+  .charter { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--hairline); }
+  .charter > div { padding: 28px; background: var(--surface); }
+  .charter > div + div { border-left: 1px solid var(--hairline); }
+  .charter h3 { font-size: 19px; margin: 12px 0 10px; letter-spacing: -.01em; }
+  .charter p { margin: 0; font-size: 15px; color: var(--muted); }
+
+  /* compare */
+  .case { margin-top: 72px; }
+  .case:first-of-type { margin-top: 0; }
+  .case-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 20px; }
+  .case-top h3 { font-size: 28px; letter-spacing: -.02em; margin: 8px 0 6px; }
+  .case-top p { margin: 0; color: var(--muted); font-size: 15px; max-width: 720px; }
+  .case-links { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .case-links a {
+    font: 500 13px/1 var(--mono); padding: 11px 14px; border: 1px solid var(--hairline);
+    text-decoration: none; color: var(--ink); background: var(--surface); white-space: nowrap;
+  }
+  .case-links a:hover { border-color: var(--accent); }
+
+  .tabs { display: flex; gap: 0; border: 1px solid var(--hairline); width: max-content; margin-bottom: 16px; }
+  .tabs button {
+    font: 500 13px/1 var(--mono); letter-spacing: .04em; padding: 12px 18px; border: 0; cursor: pointer;
+    background: var(--surface); color: var(--muted);
+  }
+  .tabs button + button { border-left: 1px solid var(--hairline); }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: var(--ground); }
+  .tabs button:hover:not([aria-selected="true"]) { color: var(--ink); }
+
+  .compare {
+    --pos: 50%;
+    position: relative; overflow: hidden; border: 1px solid var(--hairline);
+    background: var(--surface); cursor: ew-resize; touch-action: pan-y; user-select: none;
+  }
+  .compare img { display: block; width: 100%; height: auto; pointer-events: none; -webkit-user-drag: none; }
+  .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--pos)); }
+  .compare .after img { height: 100%; object-fit: cover; }
+  .compare .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: var(--accent); }
+  .compare .knob {
+    position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%);
+    border-radius: 50%; background: var(--ground); border: 2px solid var(--accent);
+  }
+  .compare .knob::before, .compare .knob::after {
+    content: ""; position: absolute; top: 50%; width: 0; height: 0; border: 6px solid transparent; transform: translateY(-50%);
+  }
+  .compare .knob::before { left: 7px; border-right-color: var(--accent); }
+  .compare .knob::after { right: 7px; border-left-color: var(--accent); }
+  .tag { position: absolute; top: 16px; font: 600 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 9px 12px; background: var(--ground); color: var(--ink); border: 1px solid var(--hairline); }
+  .tag.b { left: 16px; }
+  .tag.a { right: 16px; }
+  .tag.a i { font-style: normal; color: var(--accent); }
+
+  .scrub { display: grid; grid-template-columns: 120px 1fr 120px; align-items: center; gap: 16px; margin-top: 14px; }
+  .scrub span { font: 500 12px/1 var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .scrub span:last-child { text-align: right; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; margin: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--hairline); }
+  input[type=range]::-moz-range-track { height: 2px; background: var(--hairline); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -8px; border-radius: 50%; background: var(--accent); border: 3px solid var(--ground); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid var(--ground); }
+
+  .deltas { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 20px; border: 1px solid var(--hairline); }
+  .deltas > div { padding: 16px 20px; background: var(--surface); }
+  .deltas > div + div { border-left: 1px solid var(--hairline); }
+  .deltas b { display: block; font-size: 20px; letter-spacing: -.01em; margin-top: 6px; font-weight: 650; }
+  .deltas .bad { color: var(--negative); }
+  .deltas .good { color: var(--positive); }
+  .slide-cap { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
+  .slide-cap b { color: var(--ink); font-weight: 600; }
+
+  /* personas */
+  .personas { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid var(--hairline); }
+  .persona { padding: 32px; background: var(--surface); }
+  .persona:nth-child(even) { border-left: 1px solid var(--hairline); }
+  .persona:nth-child(n+3) { border-top: 1px solid var(--hairline); }
+  .persona h3 { font-size: 22px; margin: 10px 0 20px; letter-spacing: -.015em; }
+  .persona dl { margin: 0; display: grid; grid-template-columns: 130px 1fr; row-gap: 16px; column-gap: 20px; }
+  .persona dt { font: 500 12px/1.6 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .persona dd { margin: 0; font-size: 15px; line-height: 1.55; }
+  .persona dd.prompt { font: 400 14px/1.6 var(--mono); background: var(--ground); border: 1px solid var(--hairline); padding: 12px 14px; }
+  .persona dd.gain b { color: var(--positive); font-weight: 650; }
+
+  /* ledger */
+  .ledger-wrap { overflow-x: auto; border: 1px solid var(--hairline); }
+  table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ledger th, .ledger td { padding: 13px 16px; text-align: right; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+  .ledger th:first-child, .ledger td:first-child { text-align: left; }
+  .ledger thead th { font: 500 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--surface); }
+  .ledger tbody tr.case-row td { background: var(--raised); font-weight: 650; text-align: left; font-size: 13px; letter-spacing: .02em; }
+  .ledger td.b { color: var(--muted); }
+  .ledger .fail { color: var(--negative); font-weight: 600; }
+  .ledger .pass { color: var(--positive); font-weight: 600; }
+  .ledger tbody tr:last-child td { border-bottom: 0; }
+  .fine { margin-top: 18px; font-size: 13px; color: var(--muted); max-width: 900px; }
+  .fine code { font-family: var(--mono); color: var(--ink); }
+
+  /* cli */
+  .cli { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--hairline); }
+  .cli > div { padding: 24px; background: var(--surface); }
+  .cli > div + div { border-left: 1px solid var(--hairline); }
+  .cli code { font: 600 15px/1.4 var(--mono); color: var(--ink); }
+  .cli p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+
+  footer { border-top: 1px solid var(--hairline); padding: 36px 0 56px; font-size: 13px; color: var(--muted); }
+  footer .wrap { display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="brand">Prism <span>· design reasoning engine for agents</span></div>
+    <nav class="links" aria-label="Sections">
+      <a href="#why">Why</a>
+      <a href="#cases">Before / After</a>
+      <a href="#who">Who it's for</a>
+      <a href="#ledger">Audit ledger</a>
+      <a href="#cli">CLI</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div class="label">Open source · MIT · Claude Code · Codex · Antigravity · Cursor</div>
+    <h1>Stop Handcuffing Frontier Models with <em>Rigid Templates</em></h1>
+    <p class="lede">Prism hands your agent <b>design physics, benchmark lenses and a hard verification gate</b> — not a mold — so it ships executive-grade native PPTX and live HTML that pass contrast, layout and interaction checks.</p>
+
+    <div class="install">
+      <code><span class="prompt">$</span><span id="install-cmd">./install.sh --all</span></code>
+      <button type="button" id="copy-btn" aria-live="polite">Copy</button>
+    </div>
+    <div class="install-note">Run from the cloned repo root. Symlinks <code>skill/</code> into Claude Code, Codex, Antigravity and Cursor. Add <code>--copy</code> to copy instead, <code>--dry-run</code> to preview.</div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="num">&lt; 2 KB <small>vs 62 KB</small></div>
+        <p>Per-query context: one <code>lookup</code> returns 1.8–1.9 KB instead of loading the 62 KB skill corpus.</p>
+      </div>
+      <div class="kpi">
+        <div class="num">1.08 <small>ms</small></div>
+        <p>Median cold lookup, catalog parse included (n=25). Warm calls: 0.01 ms.</p>
+      </div>
+      <div class="kpi">
+        <div class="num">0% <span class="to">→</span> 100%</div>
+        <p>Hard-boundary pass rate across the 3 cases below: 0 of 3 before, 3 of 3 after.</p>
+      </div>
+      <div class="kpi">
+        <div class="num">100%</div>
+        <p>Native editable PPTX (0 full-slide rasters) and live HTML (0 dead control groups).</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="why">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">01 · Why templates fail</div>
+      <div>
+        <h2>A template is a mold. Frontier models need a lens.</h2>
+        <p>Fixed class names and locked layouts cap a strong model at the template author's taste. Prism keeps the model in charge of structure and only enforces what is objectively measurable.</p>
+      </div>
+    </div>
+    <div class="charter">
+      <div>
+        <div class="label">Amplifier Charter</div>
+        <h3>Amplifier, never a cage</h3>
+        <p>Prism ships pixel physics (contrast, type-scale ratios, accent area budgets) and benchmark lenses with <code>when_not_to_use</code> warnings — zero fixed class names, zero borrowed colors. The model may fuse, rebuild or overrule any lens.</p>
+      </div>
+      <div>
+        <div class="label">Draft-Before-Consult</div>
+        <h3>Thesis first, references second</h3>
+        <p>The agent locks facts, drafts its own narrative arc or information architecture, and only then runs a targeted <code>lookup</code> for the specific problem it hit. References sharpen a draft; they never replace one.</p>
+      </div>
+      <div>
+        <div class="label">Boundary vs Mirror</div>
+        <h3>Hard gate, soft telemetry</h3>
+        <p><b>Hard integrity boundary:</b> 100% fact coverage, WCAG contrast, no overflow or overlap, native/live output — fail any and <code>verify</code> exits 1. <b>Non-blocking mirror:</b> color shares, accent budget, type scale — data for the model's own judgment.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="cases">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">02 · Before / After</div>
+      <div>
+        <h2>Drag the curtain. Same facts, different physics.</h2>
+        <p>Each pair carries identical required facts (100% coverage on both sides). Drag the image or use the slider; arrow keys work too. Left is the template baseline, right is the Prism rebuild.</p>
+      </div>
+    </div>
+
+    <!-- Case 1 -->
+    <article class="case" id="case1">
+      <div class="case-top">
+        <div>
+          <div class="label">Case 1 · Native PPTX · keynote-signal</div>
+          <h3>SaaS Q3 board review</h3>
+          <p>Four grey bullet slides rebuilt as a board narrative: one hero number, growth, unit economics, one decision. Every object stays editable in PowerPoint and Keynote.</p>
+        </div>
+        <div class="case-links">
+          <a href="../examples/case1-saas-board-ppt/before.pptx" download>before.pptx ↓</a>
+          <a href="../examples/case1-saas-board-ppt/after-prism.pptx" download>after-prism.pptx ↓</a>
+        </div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Case 1 slide">
+        <button type="button" role="tab" aria-selected="true" data-slide="1">Slide 1</button>
+        <button type="button" role="tab" aria-selected="false" data-slide="2">Slide 2</button>
+        <button type="button" role="tab" aria-selected="false" data-slide="3">Slide 3</button>
+        <button type="button" role="tab" aria-selected="false" data-slide="4">Slide 4</button>
+      </div>
+      <p class="slide-cap" id="slide-cap"><b>Slide 1 · Executive summary.</b> Bullet list becomes a single $18.4M hero figure with the ask stated in one sentence.</p>
+      <figure class="compare" data-compare style="margin:0">
+        <img class="before-img" src="assets/case1-before-1.png" width="2400" height="1350" alt="Case 1 before: template slide">
+        <div class="after"><img class="after-img" src="assets/case1-after-1.png" width="2400" height="1350" alt="Case 1 after: Prism slide"></div>
+        <div class="divider"><span class="knob"></span></div>
+        <span class="tag b">Before · template</span>
+        <span class="tag a"><i>After</i> · Prism</span>
+      </figure>
+      <div class="scrub"><span>Before</span><input type="range" min="0" max="100" value="50" aria-label="Case 1 before/after split"><span>After</span></div>
+      <div class="deltas">
+        <div><span class="label">Contrast violations</span><b><span class="bad">8</span> → <span class="good">0</span></b></div>
+        <div><span class="label">Native objects</span><b>26 → 50</b></div>
+        <div><span class="label">Full-slide rasters</span><b>0 → 0</b></div>
+        <div><span class="label">Boundary gate</span><b><span class="bad">FAIL</span> → <span class="good">PASS</span></b></div>
+      </div>
+    </article>
+
+    <!-- Case 2 -->
+    <article class="case" id="case2">
+      <div class="case-top">
+        <div>
+          <div class="label">Case 2 · Live HTML · obsidian-precision</div>
+          <h3>AI Series-A pitch → decision simulator</h3>
+          <p>Purple-gradient landing page with emoji cards and dead filter chips rebuilt as an obsidian decision memo with rollout gates and a working ROI simulator.</p>
+        </div>
+        <div class="case-links">
+          <a href="../examples/case2-ai-pitch-html/before.html">before.html ↗</a>
+          <a href="../examples/case2-ai-pitch-html/after-prism.html">after-prism.html ↗</a>
+        </div>
+      </div>
+      <figure class="compare" data-compare style="margin:0">
+        <img src="assets/case2-before.png" width="1440" height="900" alt="Case 2 before: purple gradient AI landing page">
+        <div class="after"><img src="assets/case2-after.png" width="1440" height="900" alt="Case 2 after: obsidian decision memo"></div>
+        <div class="divider"><span class="knob"></span></div>
+        <span class="tag b">Before · AI purple</span>
+        <span class="tag a"><i>After</i> · Prism</span>
+      </figure>
+      <div class="scrub"><span>Before</span><input type="range" min="0" max="100" value="50" aria-label="Case 2 before/after split"><span>After</span></div>
+      <div class="deltas">
+        <div><span class="label">Contrast violations</span><b><span class="bad">8</span> → <span class="good">0</span></b></div>
+        <div><span class="label">Dead control groups</span><b><span class="bad">3 / 3</span> → <span class="good">0 / 7</span></b></div>
+        <div><span class="label">Saturated UI share</span><b>64.2% → 0%</b></div>
+        <div><span class="label">Boundary gate</span><b><span class="bad">FAIL</span> → <span class="good">PASS</span></b></div>
+      </div>
+    </article>
+
+    <!-- Case 3 -->
+    <article class="case" id="case3">
+      <div class="case-top">
+        <div>
+          <div class="label">Case 3 · Live HTML · editorial-research</div>
+          <h3>Market economics brief → research briefing</h3>
+          <p>A flat wall of grey text rebuilt as a research-house long read: serif display, KPI strip, chaptered navigation and interactive charts.</p>
+        </div>
+        <div class="case-links">
+          <a href="../examples/case3-market-report-html/before.html">before.html ↗</a>
+          <a href="../examples/case3-market-report-html/after-prism.html">after-prism.html ↗</a>
+        </div>
+      </div>
+      <figure class="compare" data-compare style="margin:0">
+        <img src="assets/case3-before.png" width="1440" height="900" alt="Case 3 before: flat wall-of-text report">
+        <div class="after"><img src="assets/case3-after.png" width="1440" height="900" alt="Case 3 after: editorial research briefing"></div>
+        <div class="divider"><span class="knob"></span></div>
+        <span class="tag b">Before · wall of text</span>
+        <span class="tag a"><i>After</i> · Prism</span>
+      </figure>
+      <div class="scrub"><span>Before</span><input type="range" min="0" max="100" value="50" aria-label="Case 3 before/after split"><span>After</span></div>
+      <div class="deltas">
+        <div><span class="label">Contrast violations</span><b><span class="bad">3</span> → <span class="good">0</span></b></div>
+        <div><span class="label">Live control groups</span><b>0 → 3</b></div>
+        <div><span class="label">Type scale ratio</span><b>1.50 → 4.67</b></div>
+        <div><span class="label">Boundary gate</span><b><span class="bad">FAIL</span> → <span class="good">PASS</span></b></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="block" id="who">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">03 · Who is Prism for</div>
+      <div>
+        <h2>Four jobs, one install.</h2>
+        <p>Say the prompt to your agent after installing. Gains are measured values from the cases on this page, not projections.</p>
+      </div>
+    </div>
+    <div class="personas">
+      <div class="persona">
+        <div class="label">Consultants &amp; Analysts</div>
+        <h3>Board and client decks</h3>
+        <dl>
+          <dt>Prompt</dt><dd class="prompt">Use prism to rebuild q3-board.pptx into an executive deck. Keep every number, stay native-editable, brand keynote-signal.</dd>
+          <dt>Breaks without</dt><dd>Grey-on-grey captions under 4.5:1, bullet dumps, screenshots pasted as whole slides.</dd>
+          <dt>Measured gain</dt><dd class="gain">Contrast violations <b>8 → 0</b>; native objects <b>26 → 50</b>; 0 rasterised slides.</dd>
+        </dl>
+      </div>
+      <div class="persona">
+        <div class="label">Founders &amp; Indie Devs</div>
+        <h3>Pitch pages and launch sites</h3>
+        <dl>
+          <dt>Prompt</dt><dd class="prompt">Use prism to turn this pitch page into a decision simulator investors can play with. Brand obsidian-precision.</dd>
+          <dt>Breaks without</dt><dd>Purple gradients, emoji feature cards, filter chips and CTAs that do nothing when clicked.</dd>
+          <dt>Measured gain</dt><dd class="gain">Dead control groups <b>3/3 → 0/7</b>; saturated purple UI share <b>64.2% → 0%</b>.</dd>
+        </dl>
+      </div>
+      <div class="persona">
+        <div class="label">Multi-Agent Builders</div>
+        <h3>Design gates inside agent loops</h3>
+        <dl>
+          <dt>Prompt</dt><dd class="prompt">Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.</dd>
+          <dt>Breaks without</dt><dd>Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code.</dd>
+          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KB vs 62 KB</b>; <b>1.08 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
+        </dl>
+      </div>
+      <div class="persona">
+        <div class="label">Brand Teams</div>
+        <h3>On-brand output without a template</h3>
+        <dl>
+          <dt>Prompt</dt><dd class="prompt">Use prism with our brand yaml. Accent only marks state, within the accent budget. Report brand_accent_share.</dd>
+          <dt>Breaks without</dt><dd>Brand color missing entirely, or smeared across backgrounds until nothing stands out.</dd>
+          <dt>Measured gain</dt><dd class="gain">Case 1 brand accent share <b>0% → 2.29%</b>, inside the ≤ 10% budget of keynote-signal.</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="ledger">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">04 · Empirical audit ledger</div>
+      <div>
+        <h2>Every number below is copied from the audit JSON.</h2>
+        <p>Source: <code>examples/case*/before-audit.json</code> and <code>after-audit.json</code>, produced by <code>prism.py verify --facts facts.json --brand …</code>.</p>
+      </div>
+    </div>
+    <div class="ledger-wrap">
+      <table class="ledger">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>C1 before</th><th>C1 after</th>
+            <th>C2 before</th><th>C2 after</th>
+            <th>C3 before</th><th>C3 after</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="case-row"><td colspan="7">Hard integrity boundary (blocking)</td></tr>
+          <tr><td>all_passed</td><td class="fail">false</td><td class="pass">true</td><td class="fail">false</td><td class="pass">true</td><td class="fail">false</td><td class="pass">true</td></tr>
+          <tr><td>Fact coverage (required facts)</td><td class="b">100% (9)</td><td>100% (9)</td><td class="b">100% (9)</td><td>100% (9)</td><td class="b">100% (11)</td><td>100% (11)</td></tr>
+          <tr><td>Contrast violations (&lt; 4.5:1)</td><td class="fail">8</td><td class="pass">0</td><td class="fail">8</td><td class="pass">0</td><td class="fail">3</td><td class="pass">0</td></tr>
+          <tr><td>Worst contrast ratio</td><td class="fail">1.456</td><td>—</td><td class="fail">1.356</td><td>—</td><td class="fail">2.112</td><td>—</td></tr>
+          <tr><td>Geometry integrity</td><td class="b">pass</td><td>pass</td><td class="b">pass</td><td>pass</td><td class="b">pass</td><td>pass</td></tr>
+          <tr><td>Native shapes / tables / charts</td><td class="b">24 / 1 / 1</td><td>48 / 1 / 1</td><td class="b">—</td><td>—</td><td class="b">—</td><td>—</td></tr>
+          <tr><td>Dead / total control groups</td><td class="b">—</td><td>—</td><td class="fail">3 / 3</td><td class="pass">0 / 7</td><td class="b">0 / 0</td><td>0 / 3</td></tr>
+          <tr class="case-row"><td colspan="7">Aesthetic telemetry mirror (non-blocking)</td></tr>
+          <tr><td>UI accent share</td><td class="b">0%</td><td>2.29%</td><td class="b">64.16%</td><td>0%</td><td class="b">0%</td><td>0.01%</td></tr>
+          <tr><td>Neutral share</td><td class="b">100%</td><td>97.71%</td><td class="b">35.84%</td><td>100%</td><td class="b">100%</td><td>99.99%</td></tr>
+          <tr><td>Brand accent share</td><td class="b">0%</td><td>2.29%</td><td class="b">0%</td><td>0%</td><td class="b">0%</td><td>0.01%</td></tr>
+          <tr><td>Font scale ratio</td><td class="b">3.14</td><td>16.80</td><td class="b">4.33</td><td>4.33</td><td class="b">1.50</td><td>4.67</td></tr>
+          <tr><td>Bordered containers</td><td class="b">4</td><td>11</td><td class="b">7</td><td>28</td><td class="b">53</td><td>51</td></tr>
+          <tr><td>Word count</td><td class="b">228</td><td>351</td><td class="b">125</td><td>473</td><td class="b">415</td><td>524</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine">Brands: C1 <code>keynote-signal</code>, C2 <code>obsidian-precision</code>, C3 <code>editorial-research</code>. All companies and figures in the examples are fictional; the "before" files are reproducible baselines shipped in <code>examples/</code>. Telemetry masks text before sampling pixels, so an accent used only in text (Case 2 headline) reads as 0% — the mirror informs judgment, it never blocks.</p>
+  </div>
+</section>
+
+<section class="block" id="cli">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">05 · CLI</div>
+      <div>
+        <h2>Four commands. JSON out.</h2>
+        <p>Run via <code>python3 skill/scripts/prism.py &lt;command&gt;</code>. Needs python-pptx, Pillow, PyYAML and Playwright Chromium for HTML checks.</p>
+      </div>
+    </div>
+    <div class="cli">
+      <div><code>extract-ir</code><p>Lock facts from a .pptx, .html, .md or .txt: headings, bullets, metric tokens, fact tuples.</p></div>
+      <div><code>lookup</code><p>Rank the top 3 lenses for a surface and intent, with brand rules. Under 2 KB per call.</p></div>
+      <div><code>deconstruct</code><p>Measure fills, font colors, whitespace and type sizes of an existing deck or page.</p></div>
+      <div><code>verify</code><p>Hard boundary checks plus telemetry mirror. Exit code 1 if any boundary fails.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Prism · MIT License</span>
+    <span>This page was verified with <code>prism.py verify docs/index.html</code></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // Copy install command; always confirms visibly even when the Clipboard API is blocked.
+  const btn = document.getElementById('copy-btn');
+  const cmd = document.getElementById('install-cmd').textContent;
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = cmd; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  };
+  let timer;
+  const show = (ok) => {
+    btn.textContent = ok ? 'Copied ✓' : 'Press ⌘C';
+    btn.classList.toggle('done', ok);
+    if (!ok) {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('install-cmd'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('done'); }, 2200);
+  };
+  btn.addEventListener('click', () => {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(cmd).then(() => show(true), () => show(fallback()));
+    } else {
+      show(fallback());
+    }
+  });
+
+  // Before/after curtains: range input and direct pointer drag share one state.
+  document.querySelectorAll('[data-compare]').forEach((fig) => {
+    const range = fig.nextElementSibling.querySelector('input[type=range]');
+    const set = (v) => {
+      const pos = Math.max(0, Math.min(100, v));
+      fig.style.setProperty('--pos', pos + '%');
+      range.value = pos;
+    };
+    range.addEventListener('input', () => set(+range.value));
+    const fromPointer = (e) => {
+      const r = fig.getBoundingClientRect();
+      set(((e.clientX - r.left) / r.width) * 100);
+    };
+    fig.addEventListener('pointerdown', (e) => { fig.setPointerCapture(e.pointerId); fromPointer(e); });
+    fig.addEventListener('pointermove', (e) => { if (fig.hasPointerCapture(e.pointerId)) fromPointer(e); });
+    set(50);
+  });
+
+  // Case 1 slide selector.
+  const captions = {
+    1: '<b>Slide 1 · Executive summary.</b> Bullet list becomes a single $18.4M hero figure with the ask stated in one sentence.',
+    2: '<b>Slide 2 · Growth.</b> Rounded KPI cards with 1.5:1 status pills become an ARR story: a native bar chart with Q3 2026 highlighted and NRR explained.',
+    3: '<b>Slide 3 · Unit economics.</b> A default table, chart and 1.8:1 grey footer become one native guardrail table: each metric vs Q2 and the board limit.',
+    4: '<b>Slide 4 · Decision.</b> Seven generic bullets ending in "Questions?" become one vote: $2.4M in two gated tranches with explicit pause conditions.'
+  };
+  const case1 = document.getElementById('case1');
+  const before = case1.querySelector('.before-img');
+  const after = case1.querySelector('.after-img');
+  const cap = document.getElementById('slide-cap');
+  const tabs = case1.querySelectorAll('[role=tab]');
+  for (let n = 1; n <= 4; n++) { new Image().src = `assets/case1-before-${n}.png`; new Image().src = `assets/case1-after-${n}.png`; }
+  tabs.forEach((tab) => tab.addEventListener('click', () => {
+    const n = tab.dataset.slide;
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+    before.src = `assets/case1-before-${n}.png`;
+    after.src = `assets/case1-after-${n}.png`;
+    before.alt = `Case 1 before: template slide ${n}`;
+    after.alt = `Case 1 after: Prism slide ${n}`;
+    cap.innerHTML = captions[n];
+  }));
+})();
+</script>
+</body>
+</html>

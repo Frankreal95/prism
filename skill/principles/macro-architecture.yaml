@@ -1,0 +1,27 @@
+# Macro-Architecture & Cross-Surface Reasoning
+
+ppt_synthesis:
+  - id: one-thesis-per-slide
+    principle: "整份 Deck 的每页标题合起来应能独立读成一篇完整论证；单页内所有图表、文字必须服务该页唯一主论点。"
+    chart_over_table_rule: "只有当图表能提供表格给不了的洞察（趋势、构成、净变化归因、双维象限）时才画图；仅 2 个孤立数字直接用大字对比或批注表。"
+    pacing_principle: "跨页避免连续 3 页使用完全相同的构图；通过封面/结论页/双栏图解/对比矩阵/检查清单制造视觉呼吸节奏。"
+    when_to_break: "标准化多国家同构对照页（如 4 国平行对比）刻意保持同构反而降低跨页认知成本。"
+
+html_macro_frameworks:
+  - id: task-driven-architecture
+    principle: "HTML 重塑必须从‘用户来做什么决定’出发选宏观框架，而非拿通用 Landing Hero 套一切。"
+    archetypes:
+      - name: "Executive Decision & Risk-Gate Simulator"
+        fit_for: "立项审批、预算申请、分阶段灰度提案（Proposal）"
+        core_mechanics: "首屏直给决策 Ask 与风险边界 → 交互式阶段门控推演器 → 动态 ROI/阈值压力测试。"
+      - name: "Research-House Analytical Briefing"
+        fit_for: "深度行业调研、市场情报、多维选品分析"
+        core_mechanics: "白底权威研究机构感 + 大数字无框 Callout + 叙事图表 + 多级 Sticky 章节导航。"
+      - name: "High-Density Triage Workbench"
+        fit_for: "日常高频扫读、列表筛选、异常定位工具页"
+        core_mechanics: "3px 左侧语义状态条 + 折叠/展开渐进披露 + 实时计数筛选器 + 键盘快捷操作。"
+      - name: "Cinematic Launch Narrative"
+        fit_for: "新品发布、开发者工具首秀、品牌故事"
+        core_mechanics: "深浅明暗节奏切换 + 滚动叙事分镜 + 真实代码/产品交互演示。"
+    sticky_invariant: "多级 Sticky 导航的祖先容器严禁设 overflow: hidden（须用 overflow-x: clip），确保滚动全过程零重叠。"
+    honest_state_invariant: "任何按钮、Tab、滑块都必须真实改变可见 DOM 状态；禁止占位按钮与静态假切换。"

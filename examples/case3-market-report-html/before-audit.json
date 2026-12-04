@@ -1,0 +1,68 @@
+{
+  "all_passed": false,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 11,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": false,
+      "issues": [
+        {
+          "text": "Market Research Report - December 2026 - Internal Use - Version 3 (final) - Prepared by Research Tea",
+          "foreground": "#999999",
+          "background": "#FFFFFF",
+          "ratio": 2.849,
+          "minimum": 4.5
+        },
+        {
+          "text": "Note: Blended frontier-class inference, input and output tokens weighted 3:1. Prices are list prices",
+          "foreground": "#AAAAAA",
+          "background": "#F4F4F4",
+          "ratio": 2.112,
+          "minimum": 4.5
+        },
+        {
+          "text": "Prices collected from public price lists of providers in each region between 1 Oct and 15 Nov 2026. ",
+          "foreground": "#999999",
+          "background": "#FFFFFF",
+          "ratio": 2.849,
+          "minimum": 4.5
+        }
+      ]
+    },
+    "geometry_integrity": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "negative_margins": [],
+      "overlaps": [],
+      "passed": true
+    },
+    "editability_or_liveness": {
+      "control_groups": 0,
+      "dead_controls": 0,
+      "dead_groups": [],
+      "passed": true
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#FFFFFF": 0.551019,
+      "#F4F4F4": 0.239497,
+      "#EEEEEE": 0.134838,
+      "#DDDDDD": 0.04304,
+      "#CCCCCC": 0.017795,
+      "#BBBBBB": 0.013812
+    },
+    "ui_accent_share": 0.0,
+    "neutral_share": 1.0,
+    "bordered_container_count": 53,
+    "font_scale_ratio": 1.5,
+    "word_count": 415,
+    "brand": "editorial-research",
+    "brand_accent": "#1638A0",
+    "brand_accent_share": 0
+  }
+}

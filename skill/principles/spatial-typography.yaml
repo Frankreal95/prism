@@ -1,0 +1,22 @@
+# Spatial Rhythm, Alignment & Typography Physics
+# Distilled from OpenDesign craft/ (MIT) & empirical high-signal decks.
+
+typography:
+  - id: scale-ratio-with-compensation
+    principle: "相邻信息层级字号比建议 >= 1.25×；若受版面限制字号接近，必须用字重差（>=200）或全大写字距（>=0.06em）补偿。"
+    cjk_latin_harmony:
+      cjk_body_line_height: [1.55, 1.75]
+      display_tight_leading: [1.05, 1.18]
+      numeric_alignment: "font-variant-numeric: tabular-nums"
+      ppt_ea_font_rule: "PPTX 每个 text run 必须同时显式写入 Latin 字体与 <a:ea> 中文字体，防止跨机回退截字。"
+    when_to_break: "极简大字海报/Keynote 单句宣言页可用 160px+ 超大字号差（>5×），无需死守 1.25× 阶梯。"
+
+spatial_grouping:
+  - id: anti-carditis-alignment
+    principle: "优先用对齐轴线、留白梯度与 1px 发丝分割线（hairline）组织信息，而非把每段文字都塞进圆角矩形卡片。"
+    observation: "McKinsey / Etsy IR / Linear 等顶级版面每屏带边框独立卡片通常 <= 2–3 个，靠左对齐基准线与 24–40px 留白自然分组。"
+    when_to_break: "高密度分诊工作台或对比矩阵中，结构化卡片若承担可点击/可折叠/状态条语义，可使用细边框轻量容器。"
+
+  - id: breathability-and-focal-weight
+    principle: "每页/每屏必须有一个明确视觉锚点（主图、大数字或对比矩阵），避免 5 个均等小模块平铺争夺注意力。"
+    when_to_break: "全页附录汇总表或 8 格 WBR KPI 总览天然服务快速扫读，此时均匀网格反而是最优解。"

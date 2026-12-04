@@ -1,0 +1,38 @@
+# Dark-Precision product pack.
+# Structural inspiration: Linear and Vercel product surfaces (dense, calm, one crisp accent).
+# Palette values are original to Prism; no third-party brand colors are reproduced.
+id: obsidian-precision
+name: "Obsidian Precision"
+summary: "Near-black ground, hairline-defined surfaces, high-contrast ink and exactly one crisp accent. Precision over glow."
+modes:
+  dark:
+    palette:
+      ground: "#0B0D12"
+      surface: "#13161E"
+      surface_raised: "#1A1E28"
+      hairline: "#262B36"
+      ink: "#F7F8F8"
+      ink_muted: "#8A8F98"        # 5.98:1 on #0B0D12 — body-safe secondary text
+      accent: "#38BDF8"           # sky, 9.07:1 on #0B0D12
+      accent_alt: "#2EE6C4"       # teal alternative, 12.2:1 — choose ONE per artifact
+      positive: "#4ADE80"
+      negative: "#F87171"
+    accent_budget:
+      max_area_ratio: 0.06
+      rule: "Pick #38BDF8 or #2EE6C4 for the whole artifact, never both. Accent marks state (active, focus, current value), not decoration."
+    hard_prohibitions:
+      - "purple/indigo gradients (#6366f1 -> #a855f7) or neon glows"
+      - "glassmorphism blur cards as the primary container"
+      - "both accent candidates in the same artifact"
+      - "pure #000000 ground (crushes hairline separation)"
+      - "infinite pulse/breathing animations"
+typography:
+  display: "'Inter Display', 'Inter', 'Helvetica Neue', 'PingFang SC', sans-serif"
+  text: "'Inter', 'Helvetica Neue', 'PingFang SC', sans-serif"
+  mono: "'JetBrains Mono', 'SF Mono', Menlo, monospace"
+  numerals: "tabular-nums"
+  scale_px: [12, 13, 15, 18, 24, 32, 48, 64]
+signature_elements:
+  - "1px hairline borders on #13161E surfaces instead of shadows"
+  - "Monospace micro-labels with 0.06em tracking for metadata"
+  - "Keyboard-reachable segmented controls with a single accent underline"

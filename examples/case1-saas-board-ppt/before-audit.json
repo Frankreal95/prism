@@ -1,0 +1,107 @@
+{
+  "all_passed": false,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 9,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": false,
+      "issues": [
+        {
+          "location": "2/TextBox 5",
+          "text": "+42% YoY",
+          "foreground": "#A6A6A6",
+          "background": "#F2F2F2",
+          "ratio": 2.175,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 6",
+          "text": "On Track",
+          "foreground": "#9ED8B0",
+          "background": "#E7F6EC",
+          "ratio": 1.456,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 10",
+          "text": "vs 116% Q2",
+          "foreground": "#A6A6A6",
+          "background": "#F2F2F2",
+          "ratio": 2.175,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 11",
+          "text": "Healthy",
+          "foreground": "#9ED8B0",
+          "background": "#E7F6EC",
+          "ratio": 1.456,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 15",
+          "text": "vs 78.1% Q2",
+          "foreground": "#A6A6A6",
+          "background": "#F2F2F2",
+          "ratio": 2.175,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 16",
+          "text": "Good",
+          "foreground": "#9ED8B0",
+          "background": "#E7F6EC",
+          "ratio": 1.456,
+          "minimum": 4.5
+        },
+        {
+          "location": "2/TextBox 17",
+          "text": "CAC Payback: 14.2 mo   |   Net Burn: -$1.1M",
+          "foreground": "#A6A6A6",
+          "background": "#FFFFFF",
+          "ratio": 2.434,
+          "minimum": 4.5
+        },
+        {
+          "location": "3/TextBox 5",
+          "text": "Gross Margin 79.2% | CAC Payback 14.2 mo | Net Burn -$1.1M | NRR 118%",
+          "foreground": "#BFBFBF",
+          "background": "#FFFFFF",
+          "ratio": 1.839,
+          "minimum": 4.5
+        }
+      ]
+    },
+    "geometry_integrity": {
+      "passed": true,
+      "issues": [],
+      "full_slide_rasters": 0
+    },
+    "editability_or_liveness": {
+      "passed": true,
+      "native_shapes": 24,
+      "native_tables": 1,
+      "native_charts": 1,
+      "full_slide_rasters": 0
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#FFFFFF": 0.8866,
+      "#F2F2F2": 0.10755,
+      "#E7F6EC": 0.00585
+    },
+    "ui_accent_share": 0.0,
+    "neutral_share": 1.0,
+    "bordered_container_count": 4,
+    "font_scale_ratio": 3.142857142857143,
+    "word_count": 228,
+    "brand": "keynote-signal",
+    "brand_accent": "#FFE600",
+    "brand_accent_share": 0
+  }
+}

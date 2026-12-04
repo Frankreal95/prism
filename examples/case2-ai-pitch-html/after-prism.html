@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseGrid AI — Series A Decision Memo &amp; ROI Simulator</title>
+<style>
+  :root {
+    /* obsidian-precision (decision header) */
+    --ground: #0B0D12; --surface: #13161E; --line-dark: #262B36; --ink-dark: #F7F8F8; --muted-dark: #8A8F98; --signal: #38BDF8;
+    /* editorial-research (analysis body) */
+    --paper: #FFFFFF; --paper-2: #F6F6F4; --ink: #171717; --muted: #525252; --line: #E5E5E5; --cobalt: #1638A0;
+    --pos: #15803D; --neg: #B42318;
+    --sans: "Inter", "Helvetica Neue", Arial, "PingFang SC", sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: clip; }
+  .kpi, .out, .funds strong, .panel dd strong, output, .ctl small { font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 48px; }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+
+  /* sticky bar */
+  .bar { position: sticky; top: 0; z-index: 10; background: var(--ground); border-bottom: 1px solid var(--line-dark); }
+  .bar .wrap { display: flex; align-items: center; gap: 32px; height: 56px; }
+  .bar strong { color: var(--ink-dark); font-size: 15px; letter-spacing: .01em; }
+  .bar nav { display: flex; gap: 24px; margin-left: auto; }
+  .bar a { color: var(--muted-dark); text-decoration: none; font-size: 14px; }
+  .bar a:hover { color: var(--ink-dark); }
+
+  /* decision header */
+  .head { background: var(--ground); color: var(--ink-dark); padding: 72px 0 64px; }
+  .head .mono { color: var(--muted-dark); }
+  .head h1 { font-size: 52px; line-height: 1.2; letter-spacing: -.02em; font-weight: 650; margin: 20px 0 24px; max-width: 1000px; }
+  .head h1 em { font-style: normal; color: var(--signal); }
+  .head .lede { color: var(--muted-dark); font-size: 19px; max-width: 760px; margin: 0; }
+  .head .lede b { color: var(--ink-dark); font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 56px; border-top: 1px solid var(--line-dark); }
+  .kpi { padding: 24px 24px 0 0; }
+  .kpi + .kpi { padding-left: 24px; border-left: 1px solid var(--line-dark); }
+  .kpi .v { font-size: 44px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; display: block; }
+  .kpi .v.signal { color: var(--signal); }
+  .kpi .l { color: var(--muted-dark); font-size: 14px; display: block; margin-top: 6px; }
+
+  /* body sections */
+  section.chapter { padding: 88px 0; border-bottom: 1px solid var(--line); }
+  .chapter header { display: grid; grid-template-columns: 220px 1fr; gap: 40px; margin-bottom: 40px; }
+  .chapter header .mono { color: var(--muted); padding-top: 10px; }
+  .chapter h2 { font-size: 34px; line-height: 1.2; letter-spacing: -.015em; margin: 0; font-weight: 650; max-width: 820px; }
+  .chapter header p { color: var(--muted); margin: 12px 0 0; max-width: 720px; }
+
+  /* gate switcher */
+  .gates { display: grid; grid-template-columns: 220px 1fr; gap: 40px; }
+  [role="tablist"] { display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+  [role="tab"] { all: unset; cursor: pointer; padding: 14px 16px; border-left: 3px solid transparent; color: var(--muted); font-size: 15px; line-height: 1.4; }
+  [role="tab"] b { display: block; color: var(--ink); font-size: 16px; }
+  [role="tab"][aria-selected="true"] { border-left-color: var(--cobalt); background: var(--paper-2); }
+  [role="tab"][aria-selected="true"] b { color: var(--cobalt); }
+  [role="tab"]:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+  .rail { width: 100%; height: 64px; display: block; margin-bottom: 24px; }
+  .panel h3 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .panel .when { color: var(--muted); margin: 0 0 28px; }
+  .panel dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; border-top: 1px solid var(--ink); }
+  .panel dl > div { padding: 18px 24px 0 0; }
+  .panel dl > div + div { padding-left: 24px; border-left: 1px solid var(--line); }
+  .panel dt { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .panel dd { margin: 0; font-size: 16px; }
+  .panel dd strong { display: block; font-size: 30px; line-height: 1.2; letter-spacing: -.01em; margin-bottom: 4px; }
+  .neg { color: var(--neg); } .pos { color: var(--pos); }
+
+  /* simulator */
+  .sim { display: grid; grid-template-columns: 380px 1fr; gap: 56px; }
+  .ctl { margin-bottom: 30px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .ctl label output { font-weight: 650; color: var(--cobalt); }
+  .ctl small { display: block; color: var(--muted); font-size: 13px; margin-top: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--cobalt); }
+  .seg { display: flex; border: 1px solid var(--ink); }
+  .seg button { flex: 1; font: 600 14px var(--sans); padding: 10px 8px; border: 0; background: var(--paper); color: var(--ink); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--ink); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .out { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--ink); margin-bottom: 28px; }
+  .out > div { padding: 18px 20px 0 0; }
+  .out > div + div { padding-left: 20px; border-left: 1px solid var(--line); }
+  .out span { display: block; font-size: 13px; color: var(--muted); }
+  .out strong { display: block; font-size: 38px; line-height: 1.2; letter-spacing: -.02em; margin-top: 4px; }
+  .verdict { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-left: 3px solid var(--pos); background: #F0F7F2; font-size: 15px; margin-bottom: 28px; }
+  .verdict.fail { border-left-color: var(--neg); background: #FBEFEE; }
+  .verdict b { white-space: nowrap; }
+  #breakdown { width: 100%; height: 232px; display: block; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 12px; }
+
+  /* funds */
+  .funds { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid var(--ink); }
+  .funds > div { padding: 20px 24px 0 0; }
+  .funds > div + div { padding-left: 24px; border-left: 1px solid var(--line); }
+  .funds strong { display: block; font-size: 34px; line-height: 1.2; letter-spacing: -.015em; }
+  .funds span { color: var(--muted); font-size: 14px; }
+  .funds p { margin: 10px 0 0; font-size: 15px; }
+  #fundbar { width: 100%; height: 14px; display: block; margin-bottom: 0; }
+
+  /* risks */
+  details { border-top: 1px solid var(--line); padding: 18px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; display: grid; grid-template-columns: 120px 1fr auto; gap: 24px; font-size: 17px; font-weight: 600; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary .sev { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--neg); padding-top: 4px; }
+  summary .tog { color: var(--muted); font-weight: 400; font-size: 14px; }
+  details[open] summary .tog::after { content: " (open)"; }
+  details p { margin: 12px 0 0 144px; max-width: 760px; color: var(--muted); }
+  footer { padding: 40px 0 64px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="wrap">
+    <strong>PulseGrid AI</strong>
+    <span class="mono" style="color:var(--muted-dark)">Series A memo · Dec 2026</span>
+    <nav aria-label="Chapters"><a href="#rollout">Rollout gates</a><a href="#simulator">ROI simulator</a><a href="#funds">Use of funds</a><a href="#risks">Risks</a></nav>
+  </div>
+</div>
+
+<header class="head">
+  <div class="wrap">
+    <span class="mono">Decision memo · Series A · Autonomous cloud FinOps</span>
+    <h1>PulseGrid AI cuts <em>38%</em> of enterprise cloud waste after a 14-day deployment.</h1>
+    <p class="lede"><b>Decision requested:</b> lead or join a $12M Series A to make PulseGrid the default FinOps layer, closing 31 January 2027. Every number below is reproducible in the simulator; the three rollout gates define exactly when the agent is allowed to act on its own.</p>
+    <div class="kpis">
+      <div class="kpi"><span class="v signal">$12M</span><span class="l">Series A ask · 24-month runway</span></div>
+      <div class="kpi"><span class="v">$4.8M</span><span class="l">ARR, Q4 2026</span></div>
+      <div class="kpi"><span class="v">3.1x</span><span class="l">ARR growth YoY</span></div>
+      <div class="kpi"><span class="v">38%</span><span class="l">avg cloud waste cut across 41 customers</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="chapter" id="rollout">
+    <div class="wrap">
+      <header>
+        <span class="mono">01 · Rollout gates</span>
+        <div>
+          <h2>Autonomy is earned in three gated phases, never switched on by default</h2>
+          <p>Each phase has a numeric exit gate and a kill switch. Select a phase to see what the agent may touch and what must be true before it advances.</p>
+        </div>
+      </header>
+      <div class="gates">
+        <div role="tablist" aria-label="Deployment phase" id="phaseTabs">
+          <button role="tab" aria-selected="true" data-phase="0"><b>Phase 1 · Shadow</b>Day 0–14</button>
+          <button role="tab" aria-selected="false" data-phase="1"><b>Phase 2 · Assisted</b>Day 15–60</button>
+          <button role="tab" aria-selected="false" data-phase="2"><b>Phase 3 · Autonomous</b>Day 61+</button>
+        </div>
+        <div>
+          <svg class="rail" id="rail" viewBox="0 0 880 64" role="img" aria-label="Phase progress"></svg>
+          <div class="panel" id="panel" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter" id="simulator">
+    <div class="wrap">
+      <header>
+        <span class="mono">02 · ROI simulator</span>
+        <div>
+          <h2>Test the payback on your own cloud bill</h2>
+          <p>Model: savings = annual spend × waste cut; PulseGrid fee depends on the contract; payback includes the 14-day deployment and a one-time $60K onboarding.</p>
+        </div>
+      </header>
+      <div class="sim">
+        <div>
+          <div class="ctl">
+            <label for="spend">Monthly cloud spend <output id="spendOut">$1.20M</output></label>
+            <input type="range" id="spend" min="200" max="5000" step="50" value="1200">
+            <small>Range $0.20M – $5.00M per month</small>
+          </div>
+          <div class="ctl">
+            <label for="waste">Waste cut achieved <output id="wasteOut">38%</output></label>
+            <input type="range" id="waste" min="10" max="50" step="1" value="38">
+            <small>Customer median 38%; P10 21%, P90 47%</small>
+          </div>
+          <div class="ctl">
+            <label>Contract model</label>
+            <div class="seg" role="group" aria-label="Contract model" id="contract">
+              <button aria-pressed="true" data-model="share">18% of savings</button>
+              <button aria-pressed="false" data-model="flat">$25K / month flat</button>
+            </div>
+            <small id="contractNote">Fee scales with realized savings only.</small>
+          </div>
+        </div>
+        <div>
+          <div class="out">
+            <div><span>Net annual savings</span><strong class="pos" id="net">—</strong></div>
+            <div><span>Payback</span><strong id="payback">—</strong></div>
+            <div><span>3-year net value</span><strong id="three">—</strong></div>
+          </div>
+          <div class="verdict" id="verdict"><b id="verdictHead">—</b><span id="verdictBody">—</span></div>
+          <svg id="breakdown" viewBox="0 0 760 232" role="img" aria-label="Annual savings breakdown"></svg>
+          <p class="note">Annual figures. Gate: payback ≤ 6 months and net savings ≥ 3× fee. Benchmarks from 41 production customers, Q1–Q4 2026.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter" id="funds">
+    <div class="wrap">
+      <header>
+        <span class="mono">03 · Use of funds</span>
+        <div>
+          <h2>$12M buys 24 months to reach $15M ARR at a 1.4x burn multiple</h2>
+          <p>Allocation is fixed at close; any shift above 10% of a line goes back to the board.</p>
+        </div>
+      </header>
+      <svg id="fundbar" viewBox="0 0 1104 14" preserveAspectRatio="none" role="img" aria-label="Use of funds split">
+        <rect x="0" y="0" width="496.8" height="14" fill="#171717"/>
+        <rect x="498.8" y="0" width="384.4" height="14" fill="#1638A0"/>
+        <rect x="885.2" y="0" width="218.8" height="14" fill="#A3A3A3"/>
+      </svg>
+      <div class="funds">
+        <div><strong>$5.4M</strong><span>45% · Agent R&amp;D</span><p>Multi-cloud policy engine, GPU-fleet rightsizing, Kubernetes bin-packing.</p></div>
+        <div><strong>$4.2M</strong><span>35% · Go-to-market</span><p>Six enterprise AEs and a channel program with two cloud resellers.</p></div>
+        <div><strong>$2.4M</strong><span>20% · Security &amp; compliance</span><p>SOC 2 Type II renewal, ISO 27001, customer-hosted deployment option.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter" id="risks">
+    <div class="wrap">
+      <header>
+        <span class="mono">04 · Risks</span>
+        <div>
+          <h2>What would make us wrong, and the guardrail for each</h2>
+        </div>
+      </header>
+      <details>
+        <summary><span class="sev">High</span><span>Hyperscalers bundle native optimization at zero cost</span><span class="tog">Guardrail</span></summary>
+        <p>Native tools address 9–14% waste in our benchmark; PulseGrid's cross-cloud commitments and Kubernetes layer drive the remaining gap. We track the delta quarterly and report it to the board.</p>
+      </details>
+      <details>
+        <summary><span class="sev">Medium</span><span>An autonomous action causes a production incident</span><span class="tog">Guardrail</span></summary>
+        <p>Phase 3 actions are reversible within 60 seconds, capped at 5% of capacity per change window, and automatically roll back on any SLO breach. Zero customer-attributed incidents to date.</p>
+      </details>
+      <details>
+        <summary><span class="sev">Medium</span><span>Enterprise sales cycles stretch beyond 120 days</span><span class="tog">Guardrail</span></summary>
+        <p>Phase 1 is free and read-only, so procurement only gates Phase 2. If median cycle exceeds 120 days for two quarters, GTM hiring pauses at four AEs.</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">PulseGrid AI is a fictional company created for the Prism examples; all figures are illustrative.</div></footer>
+
+<script>
+const PHASES = [
+  { name: "Phase 1 · Shadow", when: "Day 0–14 · read-only billing and telemetry access",
+    capture: "0%", captureNote: "of identified savings acted on — recommendations only",
+    gate: "≥ 25%", gateNote: "waste identified and confirmed by the customer's FinOps lead",
+    kill: "None needed", killNote: "no write permissions are granted in this phase", killClass: "" },
+  { name: "Phase 2 · Assisted", when: "Day 15–60 · agent proposes, engineers approve each change",
+    capture: "60%", captureNote: "of identified savings realized via approved changes",
+    gate: "≥ 95%", gateNote: "of proposed changes approved without edits for 30 days",
+    kill: "1 click", killNote: "revokes the scoped IAM role and freezes the queue", killClass: "neg" },
+  { name: "Phase 3 · Autonomous", when: "Day 61+ · agent acts inside a policy envelope",
+    capture: "90%", captureNote: "of identified savings realized continuously",
+    gate: "≤ 5%", gateNote: "capacity changed per window; auto-rollback on any SLO breach",
+    kill: "60 s", killNote: "to reverse any autonomous action", killClass: "neg" }
+];
+const $ = id => document.getElementById(id);
+const money = v => (Math.abs(v) >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : "$" + Math.round(v / 1e3) + "K");
+
+function renderPhase(i) {
+  document.querySelectorAll('#phaseTabs [role=tab]').forEach((t, k) => t.setAttribute('aria-selected', String(k === i)));
+  const p = PHASES[i];
+  $('panel').innerHTML = `<h3>${p.name}</h3><p class="when">${p.when}</p><dl>
+    <div><dt>Savings captured</dt><dd><strong>${p.capture}</strong>${p.captureNote}</dd></div>
+    <div><dt>Exit gate</dt><dd><strong>${p.gate}</strong>${p.gateNote}</dd></div>
+    <div><dt>Kill switch</dt><dd><strong class="${p.killClass}">${p.kill}</strong>${p.killNote}</dd></div></dl>`;
+  const xs = [20, 440, 860];
+  let svg = `<line x1="20" y1="24" x2="860" y2="24" stroke="#E5E5E5" stroke-width="2"/>`;
+  svg += `<line x1="20" y1="24" x2="${xs[i]}" y2="24" stroke="#1638A0" stroke-width="2"/>`;
+  xs.forEach((x, k) => {
+    const done = k <= i;
+    svg += `<circle cx="${x}" cy="24" r="${k === i ? 9 : 6}" fill="${done ? '#1638A0' : '#FFFFFF'}" stroke="${done ? '#1638A0' : '#A3A3A3'}" stroke-width="2"/>`;
+    svg += `<text x="${x}" y="56" font-size="13" font-family="Inter, Helvetica Neue, Arial" fill="${k === i ? '#1638A0' : '#525252'}" text-anchor="${k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}" font-weight="${k === i ? 700 : 400}">${['Day 0', 'Day 15', 'Day 61'][k]}</text>`;
+  });
+  $('rail').innerHTML = svg;
+}
+document.querySelectorAll('#phaseTabs [role=tab]').forEach(t => t.addEventListener('click', () => renderPhase(+t.dataset.phase)));
+
+let model = 'share';
+function simulate() {
+  const monthly = +$('spend').value * 1e3, cut = +$('waste').value / 100;
+  const annual = monthly * 12, savings = annual * cut;
+  const fee = model === 'share' ? savings * 0.18 : 25e3 * 12;
+  const net = savings - fee, onboarding = 60e3;
+  const monthlyNet = net / 12;
+  const payback = monthlyNet > 0 ? 0.5 + onboarding / monthlyNet : Infinity;
+  const three = net * 3 - onboarding;
+  $('spendOut').textContent = money(monthly);
+  $('wasteOut').textContent = Math.round(cut * 100) + '%';
+  $('net').textContent = (net < 0 ? '-' : '') + money(Math.abs(net));
+  $('net').className = net >= 0 ? 'pos' : 'neg';
+  $('payback').textContent = isFinite(payback) ? payback.toFixed(1) + ' mo' : 'never';
+  $('three').textContent = (three < 0 ? '-' : '') + money(Math.abs(three));
+  $('three').className = three >= 0 ? '' : 'neg';
+  const pass = payback <= 6 && net >= 3 * fee;
+  $('verdict').className = 'verdict' + (pass ? '' : ' fail');
+  $('verdictHead').textContent = pass ? 'Clears the investment gate' : 'Fails the investment gate';
+  $('verdictHead').className = pass ? 'pos' : 'neg';
+  $('verdictBody').textContent = pass
+    ? `Payback in ${payback.toFixed(1)} months; net savings are ${(net / fee).toFixed(1)}× the PulseGrid fee.`
+    : (payback > 6 ? `Payback of ${isFinite(payback) ? payback.toFixed(1) + ' months' : 'never'} exceeds the 6-month gate.` : `Net savings are only ${(net / fee).toFixed(1)}× the fee (gate: 3×).`);
+  $('contractNote').textContent = model === 'share' ? 'Fee scales with realized savings only.' : 'Fixed $300K per year regardless of savings — favours large bills.';
+
+  const rows = [
+    ['Annual cloud spend', annual, '#D4D4D4', '#171717'],
+    ['Waste removed', savings, '#171717', '#171717'],
+    ['PulseGrid fee', -fee, '#B42318', '#B42318'],
+    ['Net savings', net, net >= 0 ? '#15803D' : '#B42318', net >= 0 ? '#15803D' : '#B42318'],
+  ];
+  const x0 = 170, w = 470, scale = w / annual;
+  let svg = '';
+  rows.forEach(([label, v, fill, tc], k) => {
+    const y = 14 + k * 54, bw = Math.max(2, Math.abs(v) * scale);
+    svg += `<text x="0" y="${y + 21}" font-size="14" font-family="Inter, Helvetica Neue, Arial" fill="#171717">${label}</text>`;
+    svg += `<rect x="${x0}" y="${y}" width="${bw}" height="30" fill="${fill}"/>`;
+    svg += `<text x="${x0 + bw + 10}" y="${y + 21}" font-size="15" font-weight="700" font-family="Inter, Helvetica Neue, Arial" fill="${tc}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</text>`;
+  });
+  $('breakdown').innerHTML = svg;
+}
+['spend', 'waste'].forEach(id => $(id).addEventListener('input', simulate));
+document.querySelectorAll('#contract button').forEach(b => b.addEventListener('click', () => {
+  model = b.dataset.model;
+  document.querySelectorAll('#contract button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  simulate();
+}));
+renderPhase(0);
+simulate();
+</script>
+</body>
+</html>

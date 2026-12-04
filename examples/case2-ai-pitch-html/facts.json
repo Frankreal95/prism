@@ -1,0 +1,11 @@
+[
+  {"id": "company", "value": "PulseGrid AI"},
+  {"id": "round", "must_include": ["Series A", "$12M"]},
+  {"id": "arr", "value": "$4.8M"},
+  {"id": "growth", "must_include": ["3.1x", "YoY"]},
+  {"id": "waste_cut", "must_include": ["38%", "cloud waste"]},
+  {"id": "deploy", "value": "14-day"},
+  {"id": "phase1", "value": "Phase 1"},
+  {"id": "phase2", "value": "Phase 2"},
+  {"id": "phase3", "value": "Phase 3"}
+]

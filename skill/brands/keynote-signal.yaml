@@ -1,0 +1,41 @@
+# Executive Monochrome + Signal Yellow pack.
+# Structural inspiration: keynote-style executive decks and shareholder letters
+# (Spotify / Etsy investor decks) — monochrome stage, one luminous focal signal.
+# #FFE600 has relative luminance ~0.78: it fails as text on white (1.27:1) and
+# REQUIRES dark ink on top of it (#171717 on #FFE600 = 14.1:1).
+id: keynote-signal
+name: "Keynote Signal"
+summary: "Charcoal stage and daylight paper; signal yellow is reserved for the one number, bar or decision the audience must remember."
+modes:
+  executive:
+    palette:
+      stage: "#17181A"            # charcoal, cover/section slides
+      ground: "#FFFFFF"           # daylight, content slides
+      ink: "#171717"
+      ink_on_stage: "#FFFFFF"
+      ink_muted: "#5C5F66"        # 6.5:1 on #FFFFFF
+      ink_muted_on_stage: "#A3A6AD" # 7.6:1 on #17181A
+      hairline: "#D9DADC"
+      gray_ramp: ["#3A3C40", "#6E7178", "#A3A6AD", "#D9DADC"]
+      accent: "#FFE600"
+      ink_on_accent: "#171717"
+      positive: "#15803D"
+      negative: "#B42318"
+    accent_budget:
+      max_area_ratio: 0.10
+      rule: "Yellow covers <= 10% of any slide/screen. It fills shapes, bars or rules — it is never a text color on white."
+    hard_prohibitions:
+      - "white (#FFFFFF) or light text on #FFE600 — ink on yellow MUST be #171717"
+      - "#FFE600 used as text or thin icon color on white/light grounds"
+      - "more than one yellow focal element per slide"
+      - "additional saturated hues beyond positive/negative semantics"
+      - "boxed KPI cards in a row of three or more identical containers"
+typography:
+  latin: "Helvetica Neue"
+  east_asian: "PingFang SC"
+  pptx_rule: "Every run declares <a:latin typeface='Helvetica Neue'> and <a:ea typeface='PingFang SC'>."
+  scale_pt: [11, 14, 18, 28, 44, 96]
+signature_elements:
+  - "Charcoal thesis cover with a single yellow hero rule or number plate"
+  - "Grayscale history bars with the current-period bar in signal yellow"
+  - "Hairline-only matrices (0.75pt) with no cell fills"

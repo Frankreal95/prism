@@ -1,0 +1,42 @@
+{
+  "all_passed": true,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 9,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": true,
+      "issues": []
+    },
+    "geometry_integrity": {
+      "passed": true,
+      "issues": [],
+      "full_slide_rasters": 0
+    },
+    "editability_or_liveness": {
+      "passed": true,
+      "native_shapes": 48,
+      "native_tables": 1,
+      "native_charts": 1,
+      "full_slide_rasters": 0
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#FFFFFF": 0.499917,
+      "#17181A": 0.477183,
+      "#FFE600": 0.0229
+    },
+    "ui_accent_share": 0.0229,
+    "neutral_share": 0.9771,
+    "bordered_container_count": 11,
+    "font_scale_ratio": 16.8,
+    "word_count": 351,
+    "brand": "keynote-signal",
+    "brand_accent": "#FFE600",
+    "brand_accent_share": 0.0229
+  }
+}

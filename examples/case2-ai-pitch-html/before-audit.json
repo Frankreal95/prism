@@ -1,0 +1,133 @@
+{
+  "all_passed": false,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 9,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": false,
+      "issues": [
+        {
+          "text": "✨ Now raising our Series A ✨",
+          "foreground": "#C4B5FD",
+          "background": "#E9D5FF",
+          "ratio": 1.356,
+          "minimum": 4.5
+        },
+        {
+          "text": "14-day deployment gets you up and running in no time with our seamless onboarding experience.",
+          "foreground": "#A1A1AA",
+          "background": "#FDFDFF",
+          "ratio": 2.523,
+          "minimum": 4.5
+        },
+        {
+          "text": "Our AI cuts 38% avg cloud waste using advanced machine learning algorithms and best practices.",
+          "foreground": "#A1A1AA",
+          "background": "#FDFDFF",
+          "ratio": 2.523,
+          "minimum": 4.5
+        },
+        {
+          "text": "$4.8M ARR and growing 3.1x YoY as enterprises everywhere embrace the future of FinOps.",
+          "foreground": "#A1A1AA",
+          "background": "#FDFDFF",
+          "ratio": 2.523,
+          "minimum": 4.5
+        },
+        {
+          "text": "Series A Ask",
+          "foreground": "#9CA3AF",
+          "background": "#FFFFFF",
+          "ratio": 2.539,
+          "minimum": 4.5
+        },
+        {
+          "text": "Phase 1, Phase 2, Phase 3 rollout",
+          "foreground": "#9CA3AF",
+          "background": "#FFFFFF",
+          "ratio": 2.539,
+          "minimum": 4.5
+        },
+        {
+          "text": "Happy Customers",
+          "foreground": "#9CA3AF",
+          "background": "#FFFFFF",
+          "ratio": 2.539,
+          "minimum": 4.5
+        },
+        {
+          "text": "© 2026 PulseGrid AI. All rights reserved. Powered by AI ✨",
+          "foreground": "#D1D5DB",
+          "background": "#F8F7FF",
+          "ratio": 1.385,
+          "minimum": 4.5
+        }
+      ]
+    },
+    "geometry_integrity": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "negative_margins": [],
+      "overlaps": [],
+      "passed": true
+    },
+    "editability_or_liveness": {
+      "control_groups": 3,
+      "dead_controls": 3,
+      "dead_groups": [
+        "control-0",
+        "group--1:DIV:filters",
+        "group--1:SECTION:cta"
+      ],
+      "passed": false
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#FDFDFF": 0.158409,
+      "#F8F7FF": 0.146259,
+      "#FFFFFF": 0.014992,
+      "#7B60F3": 0.01065,
+      "#845EF4": 0.010426,
+      "#905BF5": 0.010068,
+      "#7861F3": 0.010019,
+      "#935AF5": 0.009649,
+      "#875DF4": 0.008995,
+      "#7A60F3": 0.008461,
+      "#915BF5": 0.008377,
+      "#945AF5": 0.008152,
+      "#7761F3": 0.008083,
+      "#855EF4": 0.007838,
+      "#7C60F3": 0.00782,
+      "#835EF4": 0.007775,
+      "#7E5FF3": 0.007718,
+      "#8F5BF5": 0.007643,
+      "#925AF5": 0.007571,
+      "#F7F6FF": 0.007181,
+      "#7961F3": 0.007171,
+      "#885DF4": 0.00714,
+      "#865DF4": 0.007128,
+      "#815FF4": 0.007106,
+      "#E9D5FF": 0.006587,
+      "#7F5FF3": 0.00658,
+      "#9C58F6": 0.006432,
+      "#7262F2": 0.006431,
+      "#8D5CF5": 0.006396,
+      "#9959F6": 0.006371,
+      "#6F63F2": 0.006297,
+      "#7562F3": 0.006228
+    },
+    "ui_accent_share": 0.64162,
+    "neutral_share": 0.35838,
+    "bordered_container_count": 7,
+    "font_scale_ratio": 4.333333333333333,
+    "word_count": 125,
+    "brand": "obsidian-precision",
+    "brand_accent": "#38BDF8",
+    "brand_accent_share": 0
+  }
+}

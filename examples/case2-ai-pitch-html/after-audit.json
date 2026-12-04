@@ -1,0 +1,43 @@
+{
+  "all_passed": true,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 9,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": true,
+      "issues": []
+    },
+    "geometry_integrity": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "negative_margins": [],
+      "overlaps": [],
+      "passed": true
+    },
+    "editability_or_liveness": {
+      "control_groups": 7,
+      "dead_controls": 0,
+      "dead_groups": [],
+      "passed": true
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#0B0D12": 0.765525,
+      "#FFFFFF": 0.232222,
+      "#262B36": 0.002252
+    },
+    "ui_accent_share": 0.0,
+    "neutral_share": 1.0,
+    "bordered_container_count": 28,
+    "font_scale_ratio": 4.333333333333333,
+    "word_count": 473,
+    "brand": "obsidian-precision",
+    "brand_accent": "#38BDF8",
+    "brand_accent_share": 0
+  }
+}

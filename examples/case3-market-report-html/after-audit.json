@@ -1,0 +1,44 @@
+{
+  "all_passed": true,
+  "boundary_checks": {
+    "fact_coverage": {
+      "passed": true,
+      "coverage": 1.0,
+      "required": 11,
+      "missing": []
+    },
+    "contrast_floor": {
+      "passed": true,
+      "issues": []
+    },
+    "geometry_integrity": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "negative_margins": [],
+      "overlaps": [],
+      "passed": true
+    },
+    "editability_or_liveness": {
+      "control_groups": 3,
+      "dead_controls": 0,
+      "dead_groups": [],
+      "passed": true
+    }
+  },
+  "aesthetic_telemetry": {
+    "ui_color_shares": {
+      "#FFFFFF": 0.995975,
+      "#171717": 0.003502,
+      "#E5E5E5": 0.00038,
+      "#1638A0": 0.000144
+    },
+    "ui_accent_share": 0.000144,
+    "neutral_share": 0.999856,
+    "bordered_container_count": 51,
+    "font_scale_ratio": 4.666666666666667,
+    "word_count": 524,
+    "brand": "editorial-research",
+    "brand_accent": "#1638A0",
+    "brand_accent_share": 0.000144
+  }
+}
