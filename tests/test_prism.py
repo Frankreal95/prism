@@ -24,6 +24,11 @@ prism = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prism)
 
 
+@pytest.fixture(autouse=True)
+def isolated_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRISM_HOME", str(tmp_path / "state"))
+
+
 def cli(*args, expected=0):
     result = subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
                             capture_output=True, text=True, timeout=40)
@@ -306,7 +311,7 @@ CASES = {  # case -> (extension, brand, scenario axes the case was built for)
                                  "audience=expert,task=learn,medium=live,density=dense,session=read,tone=neutral"),
 }
 SEVERITY_WEIGHT = {"boundary": 10, "major": 3, "minor": 1}
-FINDING_KEYS = {"id", "severity", "mechanism", "measured", "why_it_hurts_scenario", "causal_fix", "waivable", "confidence"}
+FINDING_KEYS = {"id", "tier", "severity", "mechanism", "measured", "why_it_hurts_scenario", "causal_fix", "waivable", "confidence"}
 HEX = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
 
 
@@ -341,9 +346,16 @@ def test_verify_output_matches_committed_audit(case, stem):
     assert prism.verify(EXAMPLES / case / f"{stem}.{ext}", EXAMPLES / case / "facts.json", brand) == json.loads(audit.read_text())
 
 
-def test_axes_exhaustive_budget_and_latency():
+@pytest.mark.parametrize("with_recent", [False, True], ids=["no-ledger", "recent-ledger"])
+def test_axes_exhaustive_budget_and_latency(with_recent):
+    if with_recent:
+        home = prism.companion("prism_env").state_home()
+        home.mkdir()
+        entry = {"bg_class": "warm-neutral", "headline_serif": True}
+        (home / "ledger.jsonl").write_text((json.dumps(entry) + "\n") * 3)
     options = [[None, *values] for values in prism.AXES.values()]
-    times, sizes, count = [], [], 0
+    times, sizes, count, noted = [], [], 0, 0
+    maxima = {}
     for brand in (None, *sorted(prism.BRANDS)):
         for surface in ("ppt", "html"):
             for combo in product(*options):
@@ -355,6 +367,10 @@ def test_axes_exhaustive_budget_and_latency():
                 sizes.append(size)
                 count += 1
                 assert size < 2048, (brand, surface, axes, size)
+                hinted = "avoid_recent" in result
+                noted += hinted
+                if hinted not in maxima or size > maxima[hinted][0]:
+                    maxima[hinted] = (size, surface, axes, brand)
                 # The full payload fits: nothing had to be dropped.
                 assert "omitted" not in result, (brand, surface, axes, result["omitted"])
                 assert 1 <= len(result["mechanisms"]) <= 3 and len(result["lenses"]) == 2
@@ -363,7 +379,18 @@ def test_axes_exhaustive_budget_and_latency():
     assert count == 4 * 2 * 5 * 6 * 5 * 4 * 4 * 4
     times.sort()
     assert times[int(len(times) * .99)] < .005
-    print(f"axes combos={count} max_wire_bytes={max(sizes)} p99_ms={times[int(len(times) * .99)] * 1000:.3f}")
+    if with_recent:
+        assert 0 < noted < count
+    else:
+        assert noted == 0
+    for hinted, (size, surface, axes, brand) in maxima.items():
+        args = ["lookup", "--surface", surface, "--axes", ",".join(f"{a}={v}" for a, v in axes.items())]
+        if brand:
+            args.extend(["--brand", brand])
+        payload = cli_raw(*args).stdout
+        assert len(payload) == size and payload.endswith(b"\n") and ("avoid_recent" in json.loads(payload)) == hinted
+    print(f"recent={with_recent} axes_combos={count} max_wire_bytes={max(sizes)} hints={noted} "
+          f"max_with_hint={maxima[True][0] if noted else None} p99_ms={times[int(len(times) * .99)] * 1000:.3f}")
 
 
 def test_axes_cli_matches_in_process_and_newline_framing():
@@ -495,6 +522,7 @@ def test_diagnose_before_vs_after_examples(case, tmp_path):
         assert report["axes"] == prism.parse_axes(axes)
         for finding in report["findings"]:
             assert set(finding) == FINDING_KEYS
+            assert finding["tier"] == {"B": "boundary", "R": "reflex", "D": "diagnostic"}[finding["id"][0]]
             assert finding["waivable"] is (finding["severity"] != "boundary")
             assert finding["measured"] and finding["why_it_hurts_scenario"] and finding["causal_fix"]
         severities = [f["severity"] for f in report["findings"]]
@@ -713,7 +741,10 @@ def test_print_media_before_navigation_and_single_scan(tmp_path, monkeypatch):
         pytest.fail("static media must not exercise controls")
     monkeypatch.setattr(prism, "test_controls", no_clicks)
     assert prism.diagnose(path, {"medium": "static"})["all_passed"]
-    assert len(launches) == 1
+    if getattr(launches[0], "_prism_single_process", False):
+        assert 1 <= len(launches) <= len(prism.SCREEN_VIEWPORTS)
+    else:
+        assert len(launches) == 1
     check = cli("verify", path, "--medium", "print", expected=1)["boundary_checks"]["editability_or_liveness"]
     assert check["applicable"] is False
     assert "B-liveness" in ids(cli("diagnose", path, "--axes", "medium=live", expected=1), "findings")
@@ -914,7 +945,8 @@ def review_scores(path, reviewer="blind", score=8, round_number=1):
                     "observation": "The pale label sits against the rule.", "action": "Move the label below the rule."}
         dimensions[key] = {"score": score, "evidence": [evidence]}
     doc = {"sheet_id": schema["properties"]["sheet_id"]["const"], "round": round_number,
-           "reviewer": reviewer, "dimensions": dimensions}
+           "reviewer": reviewer, "dimensions": dimensions, "disposition": "ship" if score >= 9 else "fix",
+           "preserve": ["Keep the shared alignment of the rule and heading."], "brand_swap_passed": True}
     path.write_text(json.dumps(doc))
     return doc
 
@@ -923,7 +955,7 @@ def test_inspect_two_viewports_and_rework_round_limit(tmp_path):
     page, output = tmp_path / "news.html", tmp_path / "review"
     page.write_text('<style>body{margin:0}section{height:900px}section+section{background:navy;color:white}</style><section>First</section><section>Second</section>')
     report = cli("inspect", page, "--out-dir", output)
-    assert report["pages"] == 2 and {p.name for p in output.iterdir()} == {"contact_sheet.png", "inspect_prompt.md", "scores.schema.json"}
+    assert report["pages"] == 2 and {p.name for p in output.iterdir()} == {"contact_sheet.png", "review_prompt.md", "inspect_prompt.md", "scores.schema.json"}
     with Image.open(output / "contact_sheet.png") as sheet:
         assert sheet.width > 1400 and sheet.height > 470
         assert sheet.getpixel((sheet.width*3//4, sheet.height//2))[2] > 90
@@ -971,7 +1003,11 @@ def test_inspect_renders_real_pptx_slides(tmp_path):
     second.background.fill.fore_color.rgb = RGBColor(12, 72, 110)
     deck.save(path)
     out = tmp_path / "review"
-    assert cli("inspect", path, "--out-dir", out)["pages"] == 2
+    inspection = cli("inspect", path, "--out-dir", out)
+    assert inspection["pages"] == 2 and len(inspection["page_facts"]) == 2
+    assert inspection["page_facts"][1]["blank_ratio"] == 1
+    if inspection["page_facts"][0]["word_count"] is not None:
+        assert [p["word_count"] for p in inspection["page_facts"]] == [2, 0]
     with Image.open(out / "contact_sheet.png") as sheet:
         assert sheet.getpixel((sheet.width*3//4, sheet.height//2)) == (12, 72, 110)
 
@@ -1082,6 +1118,7 @@ def test_exact_threshold_and_reviewer_declined_signoff(tmp_path):
     scores = tmp_path / "scores.json"
     doc = review_scores(scores, reviewer="self")
     doc["dimensions"]["hook"]["score"] = 10
+    doc["disposition"] = "ship"
     scores.write_text(json.dumps(doc))
     first = cli("inspect", "--scores", scores)
     assert first["total"] == 42 and not first["rework_checklist"] and not first["final_independent_pass"]

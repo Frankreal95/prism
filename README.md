@@ -9,7 +9,7 @@ Design physics, benchmark lenses and a hard verification gate for agent-built PP
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-171717.svg)](pyproject.toml)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20·%20Codex%20·%20Antigravity%20·%20Cursor-171717.svg)](skill/SKILL.md)
 
-**English** · [简体中文](README.zh-CN.md) · [Interactive before/after showcase](docs/index.html)
+**v4.0** · **English** · [简体中文](README.zh-CN.md) · [Interactive before/after showcase](docs/index.html)
 
 </div>
 
@@ -19,7 +19,7 @@ Design physics, benchmark lenses and a hard verification gate for agent-built PP
 
 | `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` |
 |:---:|:---:|:---:|:---:|
-| context per lookup, instead of loading the 162 KB skill corpus | median cold lookup (n=25); 0.02 ms warm | hard-boundary pass rate across the 3 example cases (0/3 → 3/3) | native editable PPTX (0 full-slide rasters) and live HTML (0 dead controls) |
+| context per lookup, instead of loading the ~210 KB skill corpus | median cold lookup (n=25); 0.02 ms warm | hard-boundary pass rate across the 3 example cases (0/3 → 3/3) | native editable PPTX (0 full-slide rasters) and live HTML (0 dead controls) |
 
 ## Why templates fail frontier models
 
@@ -27,7 +27,24 @@ A template is a mold: fixed class names, locked layouts, someone else's taste. I
 
 - **Amplifier Charter — amplifier, never a cage.** Prism ships pixel physics (WCAG contrast, type-scale ratios, accent area budgets) and benchmark lenses that state their mechanism and a `when_not_to_use` warning. Zero fixed class names, zero borrowed brand colors. The model may fuse, rebuild or overrule any lens.
 - **Material-First + Audience-First.** Read the source and the commission. Write a second-pass prompt that names the reader's action, the evidence they need together and what success looks like. Draft from that prompt. An optional `lookup --brief` returns only lenses whose prerequisites the material supports, including an empty list.
-- **Hard integrity boundary vs non-blocking telemetry mirror.** `verify` blocks on what is objectively wrong — missing facts, contrast below 4.5:1, overflow or overlapping text, rasterised slides, buttons that do nothing — and exits 1. Everything taste-related (color shares, accent budget, type scale, container count) comes back as telemetry for the model to judge against its own screenshots.
+- **Hard integrity boundary vs non-blocking telemetry mirror.** `verify` blocks on what is objectively wrong — missing facts, contrast below 4.5:1, overflow, overlapping or occluded text, rasterised slides, buttons that do nothing, off-centre or overflowing layouts across three viewports, content hidden until JavaScript runs — and exits 1. Everything taste-related (color shares, accent budget, type scale, container count) comes back as telemetry for the model to judge against its own screenshots.
+
+## What's new in v4.0: six nodes
+
+[`skill/SKILL.md`](skill/SKILL.md) (under 11 KB) runs every job through six nodes. Small edits skip most of them.
+
+| Node | What happens | Backed by |
+|---|---|---|
+| **0 · Triage** | Four tracks: **S** surgical edit (refine verbs `bolder` · `quieter` · `distill` · `recast` · `adapt`), **M** standard build, **X** three directions compared side by side only on request, **R** read-only audit. A capability probe picks the image source. | `env`, `pref`, `compare` |
+| **1 · Inventory** | Zero questions when the material is enough or the user says "just do it"; otherwise one round of at most three plain-language questions with recommended defaults. A four-line design contract opens the work. A surface mode (`Persuade` · `Operate` · `Read` · `Experience`) sets how bold the design should be. | — |
+| **2 · Skeleton first** | Original layout from the material, then an optional `< 2 KiB` causal lookup (zero lenses is allowed). A local fingerprint ledger adds one `avoid_recent` line when the last three HTML deliveries share a ground family. | `lookup`, `ledger` |
+| **3 · Build** | Native PPTX objects with Latin + East Asian fonts per run; live HTML with real controls; space before borders; three color roles; images chosen by what the evidence needs. | — |
+| **4 · Mechanical gate** | 7 non-waivable hard boundaries (`B-*`) plus 9 waivable 2026 AI-reflex checks (`R-*`) and scenario diagnostics (`D-*`). Reflex waivers need a specific reason of at least 24 characters. | `diagnose`, `verify` |
+| **5 · Blind review** | Contact sheet with a 480 px squint thumbnail and A1–H6 grid, a brand-swap test, a required `preserve` list and a four-way verdict: `ship` · `fix` · `rebuild` · `recapture`. | `inspect` |
+| **6 · Result-first delivery** | Openable result on the first line, then at most three "next" options with one marked `[recommended]`. Stable preferences are stored only when the user states them. | `pref add`, `ledger add` |
+
+Hard boundaries: `B-facts`, `B-contrast`, `B-geometry` (incl. occluded text), `B-liveness`, `B-viewport`, `B-assets`, `B-hidden-at-rest`.
+Reflex checks (HTML): `R-eyebrow`, `R-template-punct`, `R-accent-word`, `R-nonseq-num`, `R-nested-card`, `R-crowded-head`, `R-mono-costume`, `R-claude-default`, `R-sibling-clone`.
 
 ## Who is Prism for?
 
@@ -37,7 +54,7 @@ Install once, then say the prompt to your agent. Gains are measured on the examp
 |---|---|---|---|
 | **Consultants & Analysts** | `Use prism to rebuild q3-board.pptx into an executive deck. Keep every number, stay native-editable, brand keynote-signal.` | Grey-on-grey captions under 4.5:1, bullet dumps, screenshots pasted as whole slides | Contrast violations **8 → 0**; native objects **26 → 50**; 0 rasterised slides |
 | **Founders & Indie Devs** | `Use prism to turn this pitch page into a decision simulator investors can play with. Brand obsidian-precision.` | Purple gradients, emoji feature cards, filter chips and CTAs that do nothing | Dead control groups **3/3 → 0/7**; saturated purple UI share **64.2% → 0%** |
-| **Multi-Agent Builders** | `Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.` | Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code | Lookup context **< 2 KiB vs 162 KB**; **1.09 ms** cold; `verify` exits 1 on any failure |
+| **Multi-Agent Builders** | `Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.` | Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code | Lookup context **< 2 KiB vs ~210 KB**; **1.09 ms** cold; `verify` exits 1 on any failure |
 | **Brand Teams** | `Use prism with our brand yaml. Accent only marks state, within the accent budget. Report brand_accent_share.` | Brand color missing entirely, or smeared across backgrounds until nothing stands out | Case 1 brand accent share **0% → 2.29%**, inside keynote-signal's ≤ 10% budget |
 
 ## Three cases, before and after
@@ -88,6 +105,7 @@ Copied from `examples/case*/before-audit.json` and `after-audit.json` (output of
 | Contrast violations (< 4.5:1) | 8 | **0** | 8 | **0** | 3 | **0** |
 | Worst contrast ratio | 1.456 | — | 1.356 | — | 2.112 | — |
 | Geometry integrity | pass | pass | pass | pass | pass | pass |
+| Viewport fit (3 sizes) · hidden at rest | — | — | pass · pass | pass · pass | pass · pass | pass · pass |
 | Native shapes / tables / charts | 24 / 1 / 1 | 48 / 1 / 1 | — | — | — | — |
 | Dead / total control groups | — | — | 3 / 3 | **0 / 7** | 0 / 0 | 0 / 3 |
 | *Telemetry:* UI accent share | 0% | 2.29% | 64.16% | 0% | 0% | 0.01% |
@@ -126,6 +144,12 @@ python3 skill/scripts/prism.py lookup      --surface ppt --axes "audience=exec,t
 python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # one full causal record
 python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # hard checks and scenario findings in one pass
+python3 skill/scripts/prism.py env                                         # dependencies, host, image route
+python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
+python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # record a local fingerprint
+python3 skill/scripts/prism.py compare     a.html b.html c.html            # flag reskins and clones between directions
+python3 skill/scripts/prism.py inspect     out.html --brief brief.json --out-dir inspect_out          # contact sheet + review prompt
+python3 skill/scripts/prism.py inspect     --scores inspect_out/scores.json                          # validate the review, get the verdict
 ```
 
 PPTX and print-page inspection use local LibreOffice and Poppler (`soffice` and `pdftoppm` on PATH).
@@ -137,15 +161,21 @@ PPTX and print-page inspection use local LibreOffice and Poppler (`soffice` and 
 | `deconstruct` | `.pptx`, `.html`, or a design-system dir | color shares, fonts, whitespace, container counts |
 | `verify` | `.pptx` or `.html`, `--facts`, `--brand`, `--medium` | Hard checks and telemetry. Use `--medium print` for print CSS. |
 | `lookup --axes` or `--brief` | Scenario axes, optional intent, flags and brand. A brief also supplies positive evidence for lens prerequisites. | Up to 3 expanded mechanisms, 0–2 lenses, a brand digest and all applicable rulings. Less than 2048 UTF-8 bytes including the newline. |
-| `lookup --explain` | mechanism id, `R1`–`R6`, `D-*` or `brand:<name>` | one full causal record |
-| `diagnose` | `.pptx` or `.html`, `--brief`, `--axes`, `--facts`, `--assets`, `--brand`, `--waive D-id:reason` | All hard failures, unwaived findings and complete waiver reasons. A failed hard check exits 1. |
-| `inspect` | `.html` or `.pptx`, `--brief`, `--out-dir`; or `--scores FILE` | Numbered local contact sheet, review prompt and schema. Five scored dimensions, page/cell evidence, two rounds and independent reviewer status. |
+| `lookup --explain` | mechanism id, `R1`–`R6`, `D-*`, `R-*`, `hard:<check>`, lens card id or `brand:<name>` | one full record (lens cards include their `skeleton`) |
+| `diagnose` | `.pptx` or `.html`, `--brief`, `--axes`, `--facts`, `--assets`, `--brand`, `--viewports WxH[,WxH…]`, `--waive ID:reason` (repeatable) | All hard failures, unwaived `D-*`/`R-*` findings and complete waiver reasons. `B-*` cannot be waived; `R-*` reasons need ≥ 24 specific characters. A failed hard check exits 1. |
+| `inspect` | `.html` or `.pptx`, `--brief`, `--out-dir`; or `--scores FILE` | Offline contact sheet with a 480 px squint thumbnail, per-page blank ratio and word count, review prompt and schema. Scores need page/cell evidence, `preserve` and a `disposition`; at most two rounds; `independent_pass` only for a blind `ship` ≥ 42/50. |
+| `env` | — | Dependencies (Python packages, Chromium, LibreOffice, Poppler, Node), detected host, image skills, `image_route`, watermark caution. |
+| `pref` | `list [--scope]`, `set KEY VALUE`, `unset KEY`, `add TEXT --scope S [--evidence]` | Settings in `~/.prism/preferences.json`; scoped preferences in `~/.prism/preferences.jsonl`. |
+| `ledger` | `add FILE.html [--project] [--mode]`, `list [--last 8]`, `check FILE.html [--last 3]` | Fingerprints (ground family, palette, display font, 32×20 edge layout) in `~/.prism/ledger.jsonl`. |
+| `compare` | two or more `.html` files | Pairwise OKLab palette distance and layout correlation, with `is_reskin` / `is_clone`. |
+
+Local state lives in `~/.prism/` (override with `PRISM_HOME`, outside the skill directory) and is never part of the repository.
 
 A brief carries `reader`, `axes`, `evidence`, `facts` and `unknowns`. Brief facts default to visible slide or page text. Set `"scope":"notes"` for a speaker-note requirement. An entirely unscoped standalone `--facts` file retains the legacy PPT matching used in the example audits. [Brief example and workflow](skill/SKILL.md)
 
 Built-in brands: `editorial-research` (research white, cobalt), `obsidian-precision` (near-black, one sky accent), `keynote-signal` (charcoal + signal yellow, ≤ 10% area). To add your own, drop a YAML file with the same schema into `skill/brands/`.
 
-**Reproduce the KPIs:** `lookup` output size is `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` (1,883 bytes). The 162 KB corpus is every file under `skill/` except `__pycache__`. The 1.09 ms figure is the median of 25 fresh-process `prism.lookup()` calls, including catalog and brand YAML parsing.
+**Reproduce the KPIs:** `lookup` output size is `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` (1,883 bytes). The ~210 KB corpus is every file under `skill/` except `__pycache__` (210,330 bytes at v4.0). The 1.09 ms figure is the median of 25 fresh-process `prism.lookup()` calls, including catalog and brand YAML parsing; it was measured on v3.1, and v4.0 leaves that lookup path unchanged.
 
 ## License
 

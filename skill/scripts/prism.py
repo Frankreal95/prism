@@ -74,12 +74,24 @@ AXES = {"audience": ("exec", "operator", "expert", "public"), "task": ("decide",
 STATIC_MEDIA = ("static", "print", "projector")
 WIRE_LIMIT = 2046  # at most 2047 UTF-8 bytes including the CLI newline
 BOUNDARY = {"contrast_floor": "B-contrast", "fact_coverage": "B-facts", "geometry_integrity": "B-geometry",
-            "editability_or_liveness": "B-liveness"}
+            "editability_or_liveness": "B-liveness", "viewport_fit": "B-viewport",
+            "hidden_at_rest": "B-hidden-at-rest", "assets": "B-assets"}
 SAFETY_RULES = {
     "D-motion": ("motion", "Animation can run for a reader who requests reduced motion.",
                  "Enable animation only for no-preference and reset it for print."),
     "D-cjk-fonts": ("font_issues", "A missing face can change glyphs and line breaks on another platform.",
                     "Provide macOS, Windows and Linux CJK faces before a generic family. Declare both Latin and East Asian faces on each PPTX run."),
+}
+REFLEX_RULES = {
+    "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
+    "R-template-punct": ("Repeated decorative punctuation distracts from navigation.", "Keep separators and symbols that distinguish meaningful actions."),
+    "R-accent-word": ("A styled fragment can draw attention away from the headline's claim.", "Give emphasis to the evidence the reader needs."),
+    "R-nonseq-num": ("Isolated numbers imply an order the content does not explain.", "Name the groups or display their actual sequence."),
+    "R-nested-card": ("Repeated frames give unrelated content equal weight.", "Use spacing or a shared alignment to group the evidence."),
+    "R-crowded-head": ("The heading sits closer to the preceding group than its own content.", "Increase the gap above or reduce the gap below."),
+    "R-mono-costume": ("Short prose labels borrow the visual voice of code.", "Reserve the data face for text that needs it."),
+    "R-claude-default": ("The unbranded paper, serif and warm accent combination is a recurring default.", "Choose a ground, display face or accent specific to the material."),
+    "R-sibling-clone": ("The palette and spatial structure repeat a recent artifact.", "Reconsider the composition against this reader's task."),
 }
 
 def clause(text):
@@ -300,11 +312,22 @@ def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None):
     winner_ids = {mid for ruling in resolved for mid in ruling.get("ids", [ruling["winner"]])}
     def omitted_mechanism(m):
         return None if m["id"] in winner_ids else m["id"]
-    return fit(result, [pop_at("mechanisms", 2, omitted_mechanism), pop_at("lenses", 1),
-                        pop_at("ban", 1, lambda _: "brand.ban2", "brand"), pop_at("mechanisms", 1, omitted_mechanism),
-                        pop_at("lenses", 0), pop_at("ban", 0, lambda _: "brand.ban1", "brand")])
+    fit(result, [pop_at("mechanisms", 2, omitted_mechanism), pop_at("lenses", 1),
+                 pop_at("ban", 1, lambda _: "brand.ban2", "brand"), pop_at("mechanisms", 1, omitted_mechanism),
+                 pop_at("lenses", 0), pop_at("ban", 0, lambda _: "brand.ban1", "brand")])
+    note = companion("prism_ledger").avoid_recent(companion("prism_env").state_home())
+    if note and wire_size({**result, "avoid_recent": note}) <= WIRE_LIMIT:
+        result["avoid_recent"] = note
+    return result
 
 def explain(rule_id):
+    for catalog in CATALOG:
+        card = next((c for c in cards(catalog) if c["id"] == rule_id), None)
+        if card is not None:
+            return {"kind": "card", **card}
+    if rule_id in REFLEX_RULES:
+        harm, fix = REFLEX_RULES[rule_id]
+        return dict(kind="reflex", id=rule_id, harm=harm, fix=fix, waivable=True)
     if rule_id in SAFETY_RULES:
         metric, harm, fix = SAFETY_RULES[rule_id]
         return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, confidence="measured", severity="major")
@@ -828,55 +851,168 @@ def launch_chromium(pw):
     except Error as exc:
         if sys.platform != "darwin" or "bootstrap_check_in" not in str(exc):
             raise
-        return pw.chromium.launch(args=["--single-process", "--no-zygote", "--in-process-gpu"])
+        print("prism: macOS denied the Chromium process handshake; using single-process mode.", file=sys.stderr)
+        return launch_single_process(pw)
 
-def html(path, action, medium=None, assets=None):
-    from playwright.sync_api import sync_playwright
+def launch_single_process(pw):
+    browser = pw.chromium.launch(args=["--single-process", "--no-zygote", "--in-process-gpu"])
+    browser._prism_single_process = True
+    return browser
+
+SCREEN_VIEWPORTS = ((1440, 900), (1920, 1080), (1512, 982))
+
+def parse_viewports(value):
+    sizes = []
+    for item in value.split(","):
+        match = re.fullmatch(r"([1-9][0-9]*)[xX]([1-9][0-9]*)", item.strip())
+        if not match:
+            raise argparse.ArgumentTypeError("expected positive viewport sizes WxH[,WxH...]")
+        sizes.append(tuple(map(int, match.groups())))
+    return sizes
+
+VIEWPORT_FIT = """() => {
+  const {clientWidth, scrollWidth} = document.documentElement;
+  const minWidth = clientWidth * .30;
+  const visibility = {opacityProperty:true, visibilityProperty:true};
+  let left = Infinity, right = -Infinity;
+  function scan(e, clipLeft, clipRight) {
+    const css = getComputedStyle(e);
+    if (css.display === 'none' || css.position === 'absolute' || css.float !== 'none') return;
+    const r = e.getBoundingClientRect();
+    const fullBar = ['fixed','sticky'].includes(css.position) && r.left <= 1 && r.right >= clientWidth - 1;
+    if (css.position === 'fixed' && !fullBar) return;
+    const x = Math.max(r.left, clipLeft), end = Math.min(r.right, clipRight);
+    if (!fullBar && /^(block|flow-root|flex|grid|table|list-item)( |$)/.test(css.display) &&
+        r.height > 0 && end - x >= minWidth && e.checkVisibility(visibility)) {
+      left = Math.min(left, x);
+      right = Math.max(right, end);
+    }
+    // A wide table inside a horizontal scroller contributes only its visible span.
+    if (css.overflowX !== 'visible' && css.display !== 'contents') {
+      clipLeft = Math.max(clipLeft, r.left + e.clientLeft);
+      clipRight = Math.min(clipRight, r.left + e.clientLeft + e.clientWidth);
+    }
+    for (const child of e.children) scan(child, clipLeft, clipRight);
+  }
+  for (const e of document.body.children) scan(e, -Infinity, Infinity);
+  const left_gap = left === Infinity ? null : left;
+  const right_gap = right === -Infinity ? null : clientWidth - right;
+  const center_offset_px = left_gap === null ? null : Math.abs(left_gap - right_gap);
+  const h_overflow = scrollWidth > clientWidth + 1;
+  const offCenter = center_offset_px > 2 && Math.max(left_gap, right_gap) > 48;
+  return {w:innerWidth, h:innerHeight, h_overflow, left_gap, right_gap, center_offset_px,
+          scrollWidth, passed:!h_overflow && !offCenter};
+}"""
+
+def painted_occlusions(page, samples):
+    """Measure alpha at the hit point of image/gradient layers with their actual clipping and opacity."""
+    from PIL import Image
+    layers = defaultdict(list)
+    for sample in samples:
+        layers[sample["selector"]].append(sample)
+    issues = []
+    for selector, points in layers.items():
+        mask = page.add_style_tag(content="html,body{background:transparent!important} "
+                                  "html,body,body *{visibility:hidden!important} " +
+                                  f"{selector},{selector} *{{visibility:visible!important}}")
+        try:
+            with Image.open(BytesIO(page.screenshot(omit_background=True, animations="disabled"))) as img:
+                alpha = img.convert("RGBA").getchannel("A")
+                for p in points:
+                    if alpha.getpixel((p["x"], p["y"])) / 255 > .85:
+                        issues.append({"text": p["text"], "covered_by": p["covered_by"]})
+        finally:
+            mask.evaluate("e=>e.remove()")
+    return issues
+
+def _primary_html_scan(page, action, medium, assets, styles):
+    data = page.evaluate(DOM_SCAN, action == "diagnose")
+    if action in ("verify", "diagnose"):
+        safety = page.evaluate((ROOT / "scripts/visual_safety.js").read_text(encoding="utf-8"),
+                               {"diagnose": action == "diagnose", "styleSources": {r.url: r.text() for r in styles}})
+        data.update(hidden_at_rest=safety["hidden"], occlusions=safety["occlusions"])
+        for issue in painted_occlusions(page, safety["paintSamples"]):
+            if issue not in data["occlusions"]:
+                data["occlusions"].append(issue)
+    if action == "diagnose":
+        data.update(reflex=safety["reflex"], motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]))
+        if assets is not None:
+            data["assets"], data["image_runs"] = companion("prism_assets").html_check(page, assets, contrast_ratio)
+    if action != "extract-ir":
+        from PIL import Image
+        if action == "diagnose":
+            samples = data.pop("anchorSamples")
+            ledger = companion("prism_ledger")
+            traits = page.evaluate(ledger.DOM_TRAITS)
+            with Image.open(BytesIO(page.screenshot(animations="disabled"))) as im:
+                pixels = im.convert("RGB")
+                data["primary_anchor_count"] = visible_anchor_count(pixels, samples)
+                data["fingerprint"] = ledger.fingerprint_pixels(pixels, traits)
+        mask = page.add_style_tag(content="""img,svg,svg *{visibility:hidden!important}
+            *,*::before,*::after{-webkit-text-fill-color:transparent!important;text-shadow:none!important;
+            caret-color:transparent!important}""")
+        png = page.screenshot(omit_background=True, animations="disabled")
+        mask.evaluate("e=>e.remove()")
+        with Image.open(BytesIO(png)) as im:
+            pixels = im.convert("RGBA").getcolors(im.width * im.height)
+        colors = Counter()
+        for count, (r,g,b,a) in pixels:
+            if a:
+                rgb = bytes(round(v*a/255+255-a) for v in (r,g,b))
+                colors["#"+rgb.hex().upper()] += count
+        data.update(area_stats(colors))
+    if action in ("verify", "diagnose") and medium not in STATIC_MEDIA:
+        data.update(test_controls(page))
+    return data
+
+
+def html(path, action, medium=None, assets=None, viewports=None):
+    from playwright.sync_api import Error, sync_playwright
+    check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
+    sizes = viewports or (SCREEN_VIEWPORTS if check_fit else SCREEN_VIEWPORTS[:1])
+    fits = []
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
-            page = browser.new_page(viewport={"width":1440, "height":900}, device_scale_factor=1)
-            if action == "diagnose":
-                styles = []
-                page.on("response", lambda r: styles.append(r) if r.request.resource_type == "stylesheet" and r.ok else None)
-                page.emulate_media(reduced_motion="reduce")
-            if medium == "print":
-                page.emulate_media(media="print")
-            page.goto(path.resolve().as_uri(), wait_until="load")
-            page.evaluate("document.fonts.ready")
-            data = page.evaluate(DOM_SCAN, action == "diagnose")
-            if action == "diagnose":
-                safety = page.evaluate((ROOT / "scripts/visual_safety.js").read_text(encoding="utf-8"),
-                                       {r.url: r.text() for r in styles})
-                data.update(motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]))
-                if assets is not None:
-                    data["assets"], data["image_runs"] = companion("prism_assets").html_check(page, assets, contrast_ratio)
-            if action != "extract-ir":
-                from PIL import Image
-                if action == "diagnose":
-                    samples = data.pop("anchorSamples")
-                    data["primary_anchor_count"] = 0
-                    if samples:
-                        with Image.open(BytesIO(page.screenshot(animations="disabled"))) as im:
-                            data["primary_anchor_count"] = visible_anchor_count(im.convert("RGB"), samples)
-                mask = page.add_style_tag(content="""img,svg,svg *{visibility:hidden!important}
-                    *,*::before,*::after{-webkit-text-fill-color:transparent!important;text-shadow:none!important;
-                    caret-color:transparent!important}""")
-                png = page.screenshot(omit_background=True, animations="disabled")
-                mask.evaluate("e=>e.remove()")
-                with Image.open(BytesIO(png)) as im:
-                    pixels = im.convert("RGBA").getcolors(im.width * im.height)
-                colors = Counter()
-                for count, (r,g,b,a) in pixels:
-                    if a:
-                        rgb = bytes(round(v*a/255+255-a) for v in (r,g,b))
-                        colors["#"+rgb.hex().upper()] += count
-                data.update(area_stats(colors))
-            if action in ("verify", "diagnose") and medium not in STATIC_MEDIA:
-                data.update(test_controls(page))
-            return data
+            for index, (width, height) in enumerate(sizes):
+                options = dict(viewport={"width":width, "height":height}, device_scale_factor=1)
+                if action in ("verify", "diagnose"):
+                    options["reduced_motion"] = "reduce"
+                single = getattr(browser, "_prism_single_process", False)
+                if index and single:
+                    # Playwright initializes this empty origin on an intercepted blank page.
+                    # This makes a dead renderer fail inside new_context, before loading the artifact.
+                    options["storage_state"] = {"cookies": [], "origins": [{"origin": "http://127.0.0.1", "localStorage": []}]}
+                try:
+                    context = browser.new_context(**options)
+                except Error as exc:
+                    if not single:
+                        raise
+                    print(f"prism: single-process context at {width}x{height} failed; relaunching Chromium "
+                          f"({str(exc).splitlines()[0]})", file=sys.stderr)
+                    browser.close()
+                    browser = launch_single_process(pw)
+                    context = browser.new_context(**options)
+                try:
+                    page = context.new_page()
+                    styles = []
+                    if action == "diagnose" and index == 0:
+                        page.on("response", lambda r: styles.append(r) if r.request.resource_type == "stylesheet" and r.ok else None)
+                    if medium == "print":
+                        page.emulate_media(media="print")
+                    page.goto(path.resolve().as_uri(), wait_until="load")
+                    page.evaluate("document.fonts.ready")
+                    if check_fit:
+                        fits.append(page.evaluate(VIEWPORT_FIT))
+                    if index == 0:
+                        data = _primary_html_scan(page, action, medium, assets, styles)
+                finally:
+                    context.close()
         finally:
             browser.close()
+    if check_fit:
+        data["viewport_fit"] = {"passed": all(v["passed"] for v in fits), "viewports": fits}
+    return data
 
 def document_ir(lines, headings, bullets):
     return dict(headings=headings, bullet_points=bullets, metric_tokens=METRIC.findall("\n".join(lines)), fact_tuples=facts_from(lines))
@@ -970,10 +1106,10 @@ def coverage(visible, facts, notes="", legacy=False):
             missing.append(fact["id"])
     return dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0, required=len(facts), missing=missing)
 
-def verify(path, facts=None, brand=None, medium=None):
-    return _verify(path, facts, brand, medium=medium)[0]
+def verify(path, facts=None, brand=None, medium=None, viewports=None):
+    return _verify(path, facts, brand, medium=medium, viewports=viewports)[0]
 
-def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None):
+def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None, viewports=None):
     """Return the verify report plus the raw scan and untruncated color shares (for diagnose)."""
     path = Path(path)
     required = fact_list(json.loads(Path(facts).read_text(encoding="utf-8-sig"))) if facts is not None else []
@@ -1001,14 +1137,14 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
         live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
     elif path.suffix.lower() == ".html":
-        d = html(path, "diagnose" if diagnosing else "verify", medium, assets)
+        d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports)
         fact_text = text = "\n".join(d["lines"])
         sizes = [r["size"] for r in d["runs"]]
         image_runs = d.get("image_runs", ())
         errors = [issue for i,r in enumerate(d["runs"]) if i not in image_runs and
                   (issue := contrast_issue(r["text"], r["fg"], r["bg"], r["size"]))]
-        geometry = {k:d[k] for k in ("scrollWidth","innerWidth","negative_margins","overlaps")}
-        geometry["passed"] = d["scrollWidth"]<=d["innerWidth"] and not (d["overlaps"] or d["negative_margins"])
+        geometry = {k:d[k] for k in ("scrollWidth","innerWidth","negative_margins","overlaps","occlusions")}
+        geometry["passed"] = d["scrollWidth"]<=d["innerWidth"] and not (d["overlaps"] or d["negative_margins"] or d["occlusions"])
         if medium in STATIC_MEDIA:
             live = dict(passed=True, applicable=False, reason=f"Controls are not operated in {medium} media")
         else:
@@ -1019,6 +1155,10 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         raise ValueError("verify accepts .pptx or .html")
     checks = dict(fact_coverage=coverage(fact_text, required, notes, legacy), contrast_floor=dict(passed=not errors, issues=errors),
                   geometry_integrity=geometry, editability_or_liveness=live)
+    if "viewport_fit" in d:
+        checks["viewport_fit"] = d["viewport_fit"]
+    if "hidden_at_rest" in d:
+        checks["hidden_at_rest"] = {"passed": not d["hidden_at_rest"], "issues": d["hidden_at_rest"]}
     if assets is not None:
         checks["assets"] = d["assets"]
     telemetry.update(font_scale_ratio=max(sizes)/min(sizes) if sizes and min(sizes)>0 else None,
@@ -1086,7 +1226,9 @@ def signals(path, d, shares, report):
 def boundary_findings(checks, axes):
     medium_note = {"projector": "; a projector washes it out for the whole room", "print": "; print loses further tone range"}
     out = []
-    for key, fid in {**BOUNDARY, **({"assets":"B-assets"} if "assets" in checks else {})}.items():
+    for key, fid in BOUNDARY.items():
+        if key not in checks:
+            continue
         c = checks[key]
         if c["passed"]:
             continue
@@ -1100,11 +1242,24 @@ def boundary_findings(checks, axes):
             why = "A required fact is missing from its delivery scope."
             fix = "Restore each fact on the visible surface or in its explicitly required speaker notes."
         elif key == "geometry_integrity":
-            issues = c["issues"] if "issues" in c else [*c["overlaps"], *c["negative_margins"]] + (
+            issues = c["issues"] if "issues" in c else [*c["overlaps"], *c["negative_margins"], *c["occlusions"]] + (
                 ["horizontal_overflow"] if c["scrollWidth"] > c["innerWidth"] else [])
             measured = f"{len(issues)} geometry issues"
             why = "Overflow, collisions or undeclared CJK fonts break reading order and read as unfinished work."
             fix = "Fit every element inside its canvas without collisions; declare an East Asian font on CJK runs."
+            if c.get("occlusions"):
+                first_cover = c["occlusions"][0]
+                measured += f"; {first_cover['text']!r} covered by {first_cover['covered_by']}"
+                fix = "Move the covering layer clear of the text and check its stacking order."
+        elif key == "hidden_at_rest":
+            measured = "opacity=0: " + ", ".join(c["issues"])
+            why = "The reader cannot see this content at initial load with reduced motion."
+            fix = "Show the resting content before enabling any reveal effect."
+        elif key == "viewport_fit":
+            measured = "; ".join(f"{v['w']}x{v['h']} left_gap={v['left_gap']} right_gap={v['right_gap']} "
+                                 f"scrollWidth={v['scrollWidth']}" for v in c["viewports"] if not v["passed"])
+            why = "The content overflows horizontally or leaves uneven margins at the reader's viewport."
+            fix = "固定设计画布须用 `margin-inline:auto` / `max-width + width:calc(100% - 2×gutter)` 居中；在用户真实视口复验"
         elif key == "assets":
             measured = ", ".join(f"{i['id']}: {i['issue']}" for i in c["issues"])
             why = "The reader cannot attribute the image, distinguish an illustration, or read its overlaid text."
@@ -1113,29 +1268,44 @@ def boundary_findings(checks, axes):
             measured = f"dead_controls={c.get('dead_controls', 0)}, full_slide_rasters={c.get('full_slide_rasters', 0)}"
             why = "A control that changes nothing, or a slide that is one picture, breaks trust and editability."
             fix = "Wire every control to a visible state change or remove it; rebuild raster slides as native objects."
-        out.append(dict(id=fid, severity="boundary", mechanism="hard-boundary", measured=measured,
+        out.append(dict(id=fid, tier="boundary", severity="boundary", mechanism="hard-boundary", measured=measured,
                         why_it_hurts_scenario=why, causal_fix=fix, waivable=False, confidence="measured"))
     return out
 
-def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None):
+def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None):
     """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
-    known, waived = {d["id"] for d in causal()["diagnostics"]} | set(SAFETY_RULES), []
+    known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys()
+    waived, reflex_reasons = [], {}
     for item in waive:
         fid, sep, reason = item.partition(":")
-        if fid in BOUNDARY.values() or fid == "B-assets":
+        if fid in BOUNDARY.values() or fid.startswith("B-"):
             raise ValueError(f"{fid} is a hard boundary and cannot be waived")
         if fid not in known or not reason.strip():
             raise ValueError(f"--waive expects <diagnostic id>:<reason>; got {item!r}; valid ids: {', '.join(sorted(known))}")
+        if fid in REFLEX_RULES:
+            reason = reason.strip()
+            words = re.findall(r"\w+", reason.casefold())
+            generic = {"approved", "intentional", "looks", "look", "good", "ok", "okay", "by", "design",
+                       "this", "that", "is", "it", "was", "a", "an", "the", "and", "as", "expected", "for",
+                       "me", "to", "fine", "very", "entirely", "completely", "absolutely", "on", "purpose",
+                       "intended", "here", "choice", "decision", "already", "explicitly", "reviewed",
+                       "review", "reviewer", "team", "requested", "user", "brief", "per"}
+            if len(reason) < 24 or not (set(words) - generic):
+                raise ValueError(f"{fid} requires a specific waiver reason of at least 24 characters.")
+            if reason in reflex_reasons and reflex_reasons[reason] != fid:
+                raise ValueError("Two different reflex waivers cannot reuse the same reason.")
+            reflex_reasons[reason] = fid
         waived.append({"id": fid, "reason": reason})
     path = Path(path)
     manifest = companion("prism_assets").read_manifest(assets) if assets is not None else None
-    report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True, assets=manifest)
+    report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True,
+                                  assets=manifest, viewports=viewports)
     measured = signals(path, raw, shares, report)
     hits = []
     for fid, (metric, why, fix) in SAFETY_RULES.items():
         locations = raw.get(metric, [])
         if locations:
-            hits.append(dict(id=fid, severity="major", mechanism="accessibility", measured=" | ".join(locations),
+            hits.append(dict(id=fid, tier="diagnostic", severity="major", mechanism="accessibility", measured=" | ".join(locations),
                              why_it_hurts_scenario=why, causal_fix=fix, waivable=True, confidence="measured"))
     for rule in causal()["diagnostics"]:
         value = measured[rule["metric"]]
@@ -1143,10 +1313,28 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
         if value is None or scene is None or any(holds(c, axes) for c in rule["_skip"]) or not OPS[rule["op"]](value, rule["value"]):
             continue
         context = ", ".join(f"{a}={axes[a]}" for a, _ in scene)
-        hits.append(dict(id=rule["id"], severity=rule["severity"], mechanism=rule["mechanism"],
+        hits.append(dict(id=rule["id"], tier="diagnostic", severity=rule["severity"], mechanism=rule["mechanism"],
                          measured=f"{rule['metric']}={round(value, 4):g}; flagged when {rule['op']} {rule['value']:g}",
                          why_it_hurts_scenario=(f"For {context}: " if context else "") + rule["harm"].format(value=value),
                          causal_fix=rule["fix"], waivable=True, confidence=rule["confidence"]))
+    if "fingerprint" in raw:
+        ledger = companion("prism_ledger")
+        fp, reflex = raw["fingerprint"], raw["reflex"]
+        if brand is None and ledger.default_palette(fp):
+            reflex["R-claude-default"] = [fp["bg_hex"], fp["display_font"], *fp["accent_hexes"]]
+        here = str(path.resolve())
+        for prior in ledger.recent(companion("prism_env").state_home(), 3):
+            if prior["path"] == here and (not brief or "project" not in brief or brief["project"] == prior["project"]):
+                continue
+            pair = ledger.compare_pair(fp, prior)
+            if pair["is_clone"]:
+                reflex.setdefault("R-sibling-clone", []).append(
+                    f"{prior['path']} (palette={pair['palette_distance']:.4f}, layout={pair['layout_corr']:.4f})")
+        for fid, evidence in reflex.items():
+            harm, fix = REFLEX_RULES[fid]
+            hits.append(dict(id=fid, tier="reflex", severity="minor", mechanism="visual-repetition",
+                             measured=" | ".join(evidence), why_it_hurts_scenario=harm,
+                             causal_fix=fix, waivable=True, confidence="heuristic"))
     hits.sort(key=lambda f: f["severity"] != "major")
     waived_ids = {w["id"] for w in waived}
     checks = report["boundary_checks"]
@@ -1157,6 +1345,10 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    env = companion("prism_env")
+    ledger = companion("prism_ledger")
+    env.add_parsers(subs)
+    ledger.add_parsers(subs)
     review = subs.add_parser("inspect", help="Render a local contact sheet or validate a pixel review")
     mode = review.add_mutually_exclusive_group(required=True)
     mode.add_argument("path", nargs="?", type=Path)
@@ -1169,7 +1361,7 @@ def main(argv=None):
             sub.add_argument("--surface", choices=("ppt","html"))
             sub.add_argument("--intent", default="")
             sub.add_argument("--flags", default="")
-            sub.add_argument("--explain", metavar="RULE_ID", help="full record of a mechanism, R-rule, D-rule or brand:<name>")
+            sub.add_argument("--explain", metavar="ID", help="Full record of a lens card, mechanism, rule or brand:<name>")
         else:
             sub.add_argument("path", type=Path)
         if name in ("lookup", "diagnose"):
@@ -1181,8 +1373,11 @@ def main(argv=None):
             sub.add_argument("--out", type=Path)
         if name in ("verify", "diagnose"):
             sub.add_argument("--facts", type=Path)
+            sub.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
+                             help="HTML viewport sizes. Screen default: 1440x900,1920x1080,1512x982. "
+                                  "Only the first runs all checks. Ignored for PPTX.")
         if name == "diagnose":
-            sub.add_argument("--waive", action="append", default=[], metavar="D-ID:REASON")
+            sub.add_argument("--waive", action="append", default=[], metavar="ID:REASON")
             sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
         if name == "verify":
             sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium for HTML hard checks")
@@ -1193,7 +1388,13 @@ def main(argv=None):
         if args.action in ("lookup", "diagnose"):
             brief = read_brief(args.brief) if args.brief else None
             axes = {**(brief["axes"] if brief else {}), **parse_axes(args.axes or "")}
-        if args.action == "inspect":
+        if args.action == "env":
+            result = env.probe(env.state_home())
+        elif args.action == "pref":
+            result = env.preferences(args, env.state_home())
+        elif args.action in ("ledger", "compare"):
+            result = ledger.command(args, env.state_home(), launch_chromium)
+        elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
                 if args.brief or args.out_dir:
@@ -1209,15 +1410,15 @@ def main(argv=None):
         elif args.action == "lookup":
             result = lookup(args.surface, args.intent, args.flags, args.brand)
         elif args.action == "diagnose":
-            result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets)
+            result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports)
         elif args.action == "verify":
-            result = verify(args.path, args.facts, args.brand, args.medium)
+            result = verify(args.path, args.facts, args.brand, args.medium, args.viewports)
         elif args.action == "extract-ir":
             result = extract_ir(args.path)
         else:
             result = deconstruct(args.path)
         output = compact(result) if args.action in ("lookup", "diagnose") else json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
-        if args.action == "lookup" and len(output.encode("utf-8")) > WIRE_LIMIT:
+        if args.action == "lookup" and result.get("kind") != "card" and len(output.encode("utf-8")) > WIRE_LIMIT:
             raise ValueError("This full custom catalog record exceeds the lookup byte budget. Shorten the source entry.")
         if getattr(args, "out", None):
             args.out.write_text(output+"\n", encoding="utf-8")

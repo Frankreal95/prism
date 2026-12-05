@@ -1,5 +1,197 @@
 // Runs in Chromium with the user's reduced-motion preference enabled.
-(styleSources) => {
+({styleSources, diagnose}) => {
+  const all = selector => [...document.querySelectorAll(selector)];
+  const css = e => getComputedStyle(e);
+  const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const label = e => e.id ? '#' + e.id : e.localName + ' ' + (e.textContent || '').trim().slice(0, 48);
+  const ownText = e => [...e.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
+  function intentionallyHidden(e) {
+    for (let p = e; p; p = p.parentElement) {
+      const s = css(p);
+      if (p.matches('[hidden],[inert],[aria-hidden="true"],dialog:not([open]),.sr-only,.visually-hidden') ||
+          s.display === 'none' || s.visibility !== 'visible') return true;
+      const rect = p.getBoundingClientRect();
+      if (rect.width <= 1 && rect.height <= 1 && (s.clip !== 'auto' || s.clipPath !== 'none' || s.overflow === 'hidden')) return true;
+      if (p.matches('details:not([open])') && !p.querySelector(':scope > summary')?.contains(e)) return true;
+      if (p.matches('[role="tabpanel"]')) {
+        if (p.matches('[data-state="inactive"],[aria-expanded="false"],.inactive')) return true;
+        const controls = p.id ? all('[role="tab"][aria-controls~="' + CSS.escape(p.id) + '"]') : [];
+        const named = (p.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id));
+        if ([...controls, ...named].some(t => t?.matches('[role="tab"][aria-selected="false"]'))) return true;
+      }
+    }
+    return false;
+  }
+  const hidden = [];
+  for (const e of all('main,section,article,h1,h2,h3,[class*="reveal"],[data-reveal]')) {
+    let transparent = false;
+    for (let p = e; p && !transparent; p = p.parentElement) transparent = Number(css(p).opacity) === 0;
+    if (!transparent || intentionallyHidden(e)) continue;
+    const content = [e, ...e.querySelectorAll('*')].some(child =>
+      !child.matches('style,script,template') && (ownText(child) || child.matches('img,svg,video,canvas,picture,iframe')) &&
+      !intentionallyHidden(child));
+    if (content) hidden.push(label(e));
+  }
+
+  const occlusions = [], paintSamples = [];
+  function coverAt(e, x, y, text) {
+    let opacity = 1;
+    for (let p = e; p; p = p.parentElement) {
+      const s = css(p);
+      if (['fixed','sticky'].includes(s.position)) return false;
+      opacity *= Number(s.opacity);
+    }
+    if (opacity <= .85) return false;
+    const s = css(e), color = s.backgroundColor;
+    const alpha = color.match(/(?:\/\s*|,\s*)([\d.]+|none)(%?)\s*\)$/);
+    const transparent = color.startsWith('rgba(') || color.includes('/');
+    const a = transparent ? (alpha[1] === 'none' ? 0 : Number(alpha[1]) / (alpha[2] ? 100 : 1)) : 1;
+    if (opacity * a > .85) return true;
+    if (s.backgroundImage !== 'none' || e.matches('img,canvas,video,svg,svg *')) {
+      const parts = [];
+      for (let p = e; p !== document.body && p; p = p.parentElement) {
+        parts.unshift(':nth-child(' + ([...p.parentElement.children].indexOf(p) + 1) + ')');
+      }
+      paintSamples.push({selector:'body > ' + parts.join(' > '), x:Math.floor(x), y:Math.floor(y),
+                         text, covered_by:label(e)});
+    }
+    return false;
+  }
+  // Hit testing normally ignores painted pointer-events:none overlays.
+  const hitStyle = document.createElement('style');
+  hitStyle.textContent = 'body, body * { pointer-events:auto!important }';
+  document.head.append(hitStyle);
+  try {
+    for (const e of all('h1,h2,h3,p,td,th,button,a').filter(visible)) {
+      for (const node of e.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        let blocker;
+        for (const r of range.getClientRects()) {
+          const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+          if (!r.width || !r.height || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+          const layers = document.elementsFromPoint(x, y);
+          const at = layers.indexOf(e);
+          if (at < 0) continue;
+          blocker = layers.slice(0, at).find(p => !p.contains(e) && !e.contains(p) && coverAt(p,x,y,node.textContent.trim().slice(0,80)));
+          if (blocker) break;
+        }
+        if (blocker) {
+          occlusions.push({text:node.textContent.trim().slice(0,80), covered_by:label(blocker)});
+          break;
+        }
+      }
+    }
+  } finally {
+    hitStyle.remove();
+  }
+  if (!diagnose) return {hidden, occlusions, paintSamples};
+
+  const reflex = {};
+  function hit(id, evidence) {
+    (reflex[id] ??= []).push(evidence);
+  }
+  const elements = all('body *').filter(e => visible(e) && !e.closest('svg,script,style,template'));
+  const headings = elements.filter(e => e.matches('h1,h2,h3,h4'));
+  const textRuns = elements.filter(e => ownText(e));
+  for (const e of textRuns) {
+    const s = css(e), fs = parseFloat(s.fontSize), r = e.getBoundingClientRect();
+    const text = s.textTransform === 'uppercase' ? ownText(e).toUpperCase() : ownText(e);
+    const latin = (text.match(/\p{Script=Latin}/gu) || []).join('');
+    if (fs > 15 || !(parseFloat(s.letterSpacing)/fs >= .06) || latin.length < 2 || latin !== latin.toUpperCase() ||
+        e.closest('h1,h2,h3,h4,th,label,figcaption,nav a,[role="tab"],header [class*="logo" i],header [class*="wordmark" i],header .brand,header [rel="home"],header a[href="/"]')) continue;
+    if (headings.some(h => {
+      if (!(e.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      const box = h.getBoundingClientRect(), gap = box.top - r.bottom;
+      return gap >= -2 && gap <= 48 && r.left < box.right && box.left < r.right;
+    })) hit('R-eyebrow', label(e));
+  }
+
+  let dotCount = 0;
+  const bullet = s => /^["']?[•·●◦∙]["']?$/.test(s);
+  const dotShape = s => parseFloat(s.width) > 0 && parseFloat(s.width) <= 12 &&
+    Math.abs(parseFloat(s.height) - parseFloat(s.width)) < 2 && parseFloat(s.borderRadius) > 0 &&
+    s.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  for (const e of elements) {
+    const text = e.innerText?.trim() || '';
+    if (((text.match(/\s·(?=\s)/g) || []).length >= 2 &&
+         [...e.children].every(child => css(child).display.startsWith('inline'))) ||
+        (e.matches('a[href],a[onclick],button:enabled') && !e.closest('[inert],[aria-disabled="true"]') &&
+         text.endsWith('→'))) hit('R-template-punct', label(e));
+    const before = getComputedStyle(e, '::before'), first = e.firstElementChild;
+    if (bullet(before.content) || (before.content === '""' && dotShape(before)) ||
+        (first?.matches('span') && (bullet(first.textContent.trim()) || (!first.textContent.trim() && dotShape(css(first))))))
+      dotCount++;
+  }
+  if (dotCount >= 3) hit('R-template-punct', dotCount + ' decorative dot prefixes');
+
+  for (const h of headings.filter(e => e.matches('h1,h2'))) {
+    const s = css(h), length = [...h.innerText.trim()].length;
+    for (const part of h.querySelectorAll('em,i,span,strong,mark')) {
+      const n = [...part.innerText.trim()].length, accent = css(part);
+      if (visible(part) && n && n <= .4 * length && (accent.color !== s.color || accent.fontFamily !== s.fontFamily ||
+          (accent.fontStyle !== s.fontStyle && accent.fontStyle !== 'normal'))) {
+        hit('R-accent-word', label(part));
+        break;
+      }
+    }
+  }
+  const numbers = textRuns.filter(e => {
+    const text = e.innerText?.trim() || '';
+    if (text.length > 6 || !/^0\d([\s./—-]|$)/.test(text) || e.closest('ol')) return false;
+    for (let p = e; p; p = p.parentElement)
+      if ([p.id, p.className, p.getAttribute('aria-label'), p.getAttribute('data-component'), ...p.getAttributeNames()]
+          .some(s => /(?:time[-_ ]?line|(?:^|[\s_-])steps?(?:$|[\s_-]))/i.test(s))) return false;
+    return true;
+  });
+  if (numbers.length >= 3) hit('R-nonseq-num', numbers.map(label).join(', '));
+
+  const boxes = new Set(), signatures = new Map();
+  for (const e of elements.filter(e => e.matches('div,section,article,aside,main,ul,li,figure,fieldset,a'))) {
+    const s = css(e);
+    if (s.boxShadow === 'none' && !['Top','Bottom','Left','Right'].every(side => parseFloat(s['border'+side+'Width']) > 0)) continue;
+    boxes.add(e);
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      if (boxes.has(p)) { hit('R-nested-card', label(p) + ' > ' + label(e)); break; }
+    }
+    if (s.boxShadow !== 'none' || parseFloat(s.borderRadius) > 0) {
+      const key = s.borderRadius + ' / ' + s.boxShadow;
+      signatures.set(key, (signatures.get(key) || 0) + 1);
+    }
+  }
+  for (const [key, n] of signatures) if (n >= 6) hit('R-nested-card', n + ' cards: ' + key);
+
+  const crowded = [];
+  for (const h of headings.filter(e => !e.matches('h1'))) {
+    let compact = false;
+    for (let p = h.parentElement; p && p !== document.body; p = p.parentElement) {
+      const box = p.getBoundingClientRect();
+      if (box.width < 200 || (boxes.has(p) && box.height < 200)) { compact = true; break; }
+    }
+    if (compact) continue;
+    function neighbour(side) {
+      for (let p = h; p && p !== document.body; p = p.parentElement)
+        for (let q = p[side]; q; q = q[side]) if (visible(q) && q.getBoundingClientRect().height) return q;
+    }
+    const prev = neighbour('previousElementSibling'), next = neighbour('nextElementSibling');
+    if (!prev || !next) continue;
+    const rect = h.getBoundingClientRect(), above = rect.top - prev.getBoundingClientRect().bottom;
+    const below = next.getBoundingClientRect().top - rect.bottom;
+    if (above >= 0 && above < .75 * below && below - above >= 10) crowded.push(label(h));
+  }
+  if (crowded.length >= 2) hit('R-crowded-head', crowded.join(', '));
+
+  const mono = family => /monospace|courier|consolas|menlo|monaco|\bmono\b/i.test(family);
+  if (!mono(css(document.body).fontFamily)) {
+    const labels = textRuns.filter(e => {
+      const text = ownText(e), s = css(e);
+      return !e.closest('code,pre,kbd,samp') && parseFloat(s.fontSize) <= 14 && mono(s.fontFamily) &&
+        [...text].length <= 40 && !/[\d=+*/\\<>|&{}\[\]_:;]/u.test(text) &&
+        (text.match(/\p{L}/gu) || []).length > [...text].length / 2;
+    });
+    if (labels.length >= 3) hit('R-mono-costume', labels.map(label).join(', '));
+  }
   const motion = new Set(), fonts = new Map(), resets = new Set();
   const globalResets = [];
   const animating = style => style && (style.animationName.split(",").some(name => name.trim() && name.trim() !== "none") ||
@@ -74,5 +266,5 @@
     const key = role + "/" + family;
     if (!fonts.has(key)) fonts.set(key, {role, family, sample:text.slice(0,48)});
   }
-  return {motion:unguarded, voices:hasCJK ? [...fonts.values()] : []};
+  return {hidden, occlusions, paintSamples, reflex, motion:unguarded, voices:hasCJK ? [...fonts.values()] : []};
 }

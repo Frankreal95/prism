@@ -1,106 +1,128 @@
 ---
 name: prism
-description: "棱镜设计引擎（Prism）。从原材料和读者的具体任务推导原生可编辑 PPT 或 HTML 的结构，用可选的因果机制和标杆透镜解决表达难点，再按实际交付媒介核验事实、对比度、几何、可编辑性或交互。触发词包括 prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断。"
+description: "棱镜设计引擎（Prism）v4。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML：分诊改动粒度，按表面模式定审美尺度，机械安检硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、bolder、quieter、distill、recast、adapt。"
 ---
 
-# Prism（棱镜）v3.1 · Material-First + Audience-First
+# Prism（棱镜）v4.0 · Amplifier, Never a Cage
 
-事实覆盖、WCAG 对比度、几何完整、原生可编辑性或真实交互构成硬边界。其余设计取舍依次服从用户要求、品牌身份、读者任务与交付媒介。品牌规定强调色的色相，场景决定它用于什么、放在哪里、用多少。
+硬边界只有七项（Node 4）；其余取舍依次服从用户要求、品牌、读者任务与交付媒介。模型可融合、重构或推翻任何透镜，写明理由即可。
 
-`PRISM` 指本技能目录。CLI 输出 UTF-8 JSON。PPT 核验依赖 python-pptx、Pillow，HTML 核验需要 Playwright Chromium，品牌查询需要 PyYAML，评分校验需要 jsonschema。
+下文 `prism.py` 指 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=本技能目录），输出 JSON。依赖 python-pptx、Pillow、PyYAML、jsonschema、Playwright Chromium；PPTX 审片另需 LibreOffice、Poppler。本机状态存 `~/.prism/`（`PRISM_HOME` 可改到技能目录外）。
 
-## Step 0 · 读原件与委托，写第二次生成指令
+## Node 0 · 分诊与能力探测
 
-在生成或调用 `lookup` 前，完成两件事。
+| 轨道 | 触发 | 做法 |
+|---|---|---|
+| **S 外科微调** | 点名局部或精修动词 | 跳过开题与 `lookup`，保住原设计系统，只复验受影响区 |
+| **M 标准构建** | 默认 | Node 1→6 全链路 |
+| **X 方向比选** | “给我挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做完整版 |
+| **R 只读审片** | 体检、评审 | 只跑 `diagnose`/`inspect` 给证据与裁决，不改源文件 |
 
-1. 盘点原始材料。定位关键条款、表格行列、图和出处，识别证据形态与可证明的关系，保留单位、分母、时间截点、冲突版本和非数字例外。可用 `extract-ir <input> --out ir.json` 提取 PPT、HTML、Markdown 或文本的线索。自动事实元组主要抓含数字的行，非数字条款需从原件补入。
-2. 明确读者要做的可观察动作（`reader.action`）、怎样判断成功（`reader.success`）、做判断时必须看见哪些依据（`reader.decision_basis`）。把证据位置、须同屏的依据、读者动作、未决问题及成功条件写进**第二次生成指令**，让生成模型据此搭原创骨架。
-
-例如，某份材料只给了期初、期末余额和合同限制，第二次指令可以这样写：“请让审批人在同一页核对两期余额和合同限制，并指出哪笔款项可动用。两行沿用原件的日期和单位，条款旁标注编号。缺少受限金额时，把它列为批准前需要补齐的数字。”
-
-可选的 `brief.json` 把同一判断带入检索和诊断。以下示例中，余额有来源，变动原因待查。
-
-```json
-{
-  "reader": {
-    "action": "核对两期余额并决定能否动用资金",
-    "success": "能引用限制条款，指出批准前缺少的数字",
-    "decision_basis": "账表的期初、期末余额与合同第七条"
-  },
-  "axes": {"audience": "exec", "task": "decide", "medium": "print"},
-  "evidence": {"has_start_end_baseline": "余额表，第 1 和第 8 行"},
-  "facts": [{"id": "restriction", "value": "动用前须取得书面同意"}],
-  "unknowns": ["受限金额", "两期之间可加总的变动项"]
-}
-```
-
-`reader` 的三个字段填写非空文本。按实际情况填写下列轴，缺失轴留空。显式 `--axes` 可覆盖 brief 中同名轴。
-
-| 轴 | 取值 |
-|---|---|
-| `audience` | `exec · operator · expert · public` |
-| `task` | `decide · scan · explore · learn · persuade` |
-| `medium` | `live · static · print · projector` |
-| `density` | `sparse · medium · dense` |
-| `session` | `glance · read · daily` |
-| `tone` | `warm · neutral · precise` |
-
-## Step 1 · 原创骨架与可选查询
-
-先用材料和读者动作决定顺序、同屏依据与状态变化。定量结论的数字有证据时才写进标题。定性判断用文字说清，画廊或探索页可用描述性标题。遇到具体表达难点时再检索，**可以使用零张透镜**。
+精修动词：`bolder`（放大尺度反差与色彩承诺）、`quieter`（收敛装饰与强调色面积）、`distill`（减字删冗余容器）、`recast`（换主角形态或叙事，事实不变）、`adapt <pptx|html|print|social>`（换媒介或尺寸）。
 
 ```bash
-python3 "$PRISM/scripts/prism.py" lookup --surface ppt --brief brief.json --intent "balance change"
-python3 "$PRISM/scripts/prism.py" lookup --explain precomputed-scenarios
+prism.py env                           # 依赖、宿主、生图技能、image_route、watermark_caution
+prism.py pref set image_provider host  # host | local-image | licensed | unset
 ```
 
-- `evidence` 的键对应 `cards/*.jsonl` 中的 `applicable_when`。值优先写原文位置，布尔值也可声明已核实或缺乏的特征。已有特征清单可传已核实的特征名数组，或包含 `feature` 和 `source` 的记录数组。只有全部前提获正面支持，透镜才有资格入选。仅有两期余额时，桥图缺少可加总的驱动项。`--flags no_drivers` 等排除条件始终生效。
-- 因果查询最多展开 3 条机制、附 0–2 张透镜和品牌摘要。UTF-8 输出含换行严格小于 2048 字节。`resolved` 保留适用的裁定，`winner` 给胜者 ID，`both` 的 `ids` 给两个 ID，`ask` 指出缺少的裁定轴。`lookup --explain <id>` 可取回机制全文、冲突规则、诊断规则或 `brand:<name>`。有 `omitted` 时列出因空间省去的项。
-- 可单独使用 `--axes "task=decide,medium=projector"` 查询场景机制。原有 `lookup --surface ppt --intent "kpi trend" --brand keynote-signal` 返回 v1 透镜与品牌规则。内置品牌为 `editorial-research`、`obsidian-precision`、`keynote-signal`，自定义包沿用 `brands/*.yaml` 的结构。
+`image_route` 依次按已存偏好、`local-image`、宿主生图、授权真图选源；`watermark_caution` 非空时查生成图四角水印，有则换下一来源。
 
-## Step 2 · 生成、渲染，每版运行一次 diagnose
+## Node 1 · 零摩擦盘点 + 一次人话提问
 
-PPT 用原生文本、表格和图表，每个可见文字 run 显式声明 Latin 和 East Asian 字体。HTML 用语义元素承载证据，只在读者需要操作且有真实输入输出关系时提供控件。渲染成品后，让读者的成功条件指导目视核对，并对当前版本执行一次诊断。
+1. **盘点原件**：定位条款、表格行列、图与出处，保留单位、分母、时间截点、冲突版本和非数字例外。`extract-ir <input> --out ir.json` 抽 PPT/HTML/Markdown/文本线索，但主要抓含数字的行，非数字条款从原件补。
+2. **提问纪律**：材料够用或用户说“直接做/你定”→ 0 提问。确有决定骨架的缺口 → 只问 1 次，≤3 个人话问题，每题附推荐默认项，回“直接做”即开工。缺的事实列为未知项，绝不编造。
+3. **开头 4 行设计契约**：① 主角与读者动作；② 表面模式与视觉方向；③ 底色+主色+字体声部；④ 事实来源与未知项。“高级/大气/简洁”必须落成可见决定（底色、主色、尺幅反差、主角形态），不写形容词。
+4. **表面模式校准审美野心**：
 
-```bash
-python3 "$PRISM/scripts/prism.py" diagnose out.html --brief brief.json --out diagnosis.json
-```
+| 模式 | 场景 → 尺度 | 常落轴 |
+|---|---|---|
+| `Persuade` | 路演、发布 → 大胆色彩、强记忆点 | `task=persuade` |
+| `Operate` | 工作台、看板 → 克制表面，首屏即工作区 | `audience=operator,session=daily` |
+| `Read` | 研报、政策、教材 → 60–72ch 行宽，口径可回溯 | `task=learn\|decide,session=read` |
+| `Experience` | 热点图解、作品集 → 主视觉主导，界面退后 | `task=explore` |
 
-- `diagnose` 在同一次测量中完成硬边界检查和场景诊断，`boundary_checks` 给出各项结果与失败明细。打印 HTML 在导航前启用 print CSS，按打印视图核验可见事实、对比度和几何。静态、打印及投影 HTML 的控件记为不适用。只需硬边界报告时，可单独使用 `verify <out> --facts facts.json`，打印 HTML 加 `--medium print`。
-- Brief 的事实默认 `scope: "visible"`。PPT 的教师提示、出处等可显式声明 `"scope": "notes"`，只查演讲者备注。事实支持 `value`、`text` 或 `must_include`，后者可含 `{"regex":"…"}`。`--facts` 与 brief 一起使用时合并检查。单独传完全未标 scope 的旧 `--facts` 文件沿用历史 PPT 口径，可同时查页内文字与备注。显式标注任一事实后，其余事实默认按可见页核验。
-- 硬失败置顶，退出码为 1。审美发现给出实测值、场景影响、修订动作及置信度，启发式发现结合实际渲染判断。`--waive D-id:理由` 记录完整理由，硬失败不可豁免。诊断报告保留全部未豁免发现。
-- 按读者的原任务走一遍，修订后重新诊断。硬失败清零、每项 major 已修复或有明确豁免时可交付。三轮仍未解决的 major 随交付列为待办。
+“打印/A4/公文”推断 `medium=print`，“投影/教室”推断 `projector`。
 
-### Visual Gravity · 五维像素自审
+## Node 2 · 原创骨架 → 可选因果检索 → 防撞脸
 
-**Amplifier, Never a Cage.** 像审杂志跨页、NYT 图解或 Keynote 主视觉一样审实际截图。五问用来发现表达机会，模型自选构图、媒介和解法。比例是起点，材料或读者任务需要例外时写明理由。
-
-1. **三秒钩子**　遮住正文看三秒，读者能否指出主角及其面对的矛盾？试让主锚点与正文形成 ≥2.5 倍的尺度反差。
-2. **叙事图解**　哪段关系值得画出来？让时间、因果、空间或留存关系决定专用 SVG、原生矢量图或图表的画法；读者应能直接从图中取得一项判断。
-3. **三种文字声部**　标题用编辑感衬线或紧排无衬线领读，清晰的正文承接解释，等宽或等宽数字对齐时间和量值。检查三者能否各司其职。
-4. **表面与对比**　按使用场景选亮、暗或暖底，可从 ≥80% 中性色起步。克制的信号色应指向特定含义，转灰度后仍能读出结构。
-5. **出版级收尾**　按目标尺寸逐页检查裁切、标签相撞、页边与留白；在实际打印页或可编辑文件里复核分页、文字、图形和数据。
-
-需要对比时，同尺寸并看两版，每维各记 0–10 分、一处可指认的像素证据及薄弱处。自评单列，硬边界仍由 `diagnose` 核验。
-
-### 按证据选择图像
-
-1. 人物身份、物件形态、现场光线需要真实授权照片。清单填写 `kind: licensed`、来源、授权与署名，成品在照片旁保留读者可见的 credit。
-2. 数量、时间与因果关系使用原生图表、SVG 或矢量图解。让每个标记对应材料中的量或事件。
-3. 氛围与概念可以用生成图。本地可用 `local-image`，在线可用当前宿主的原生图像生成能力；不可用时以文字做主视觉。禁止占位框、生成真人肖像，以及给生成图设置 `role: evidence`。生成图旁写“示意”或“illustration”。
-
-`diagnose out.html --brief brief.json --assets assets.json` 会核对可见署名、示意图注与实际压图文字的 4.5:1 对比度。清单格式如下，生成图改用 `"kind":"generated","role":"concept","caption":"光线示意"`。图片 id 对应 HTML 的 id 或 data-asset，可另指定 selector；署名默认在同一 figure，跨区署名可指定 caption_selector。PPTX 的 id 对应图片形状名，重名时另填页码 slide。核对的是实际渲染与标注；授权来源和照片身份须回原始授权页确认。
+先用材料和读者动作定顺序、同屏依据与状态变化，再按需检索，**可以零透镜**。定量结论有证据才写进标题。
 
 ```json
-{"assets":[{"id":"portrait","kind":"licensed","role":"evidence","license":"CC BY 4.0","credit":"摄影者 / 出版者"}]}
+{"reader":{"action":"核对两期余额并决定能否动用资金","success":"能指出缺的数字","decision_basis":"两期余额与合同第七条"},
+ "axes":{"audience":"exec","task":"decide","medium":"print"},
+ "evidence":{"has_start_end_baseline":"余额表第 1、8 行"},
+ "facts":[{"id":"restriction","value":"动用前须取得书面同意"}],
+ "unknowns":["受限金额"]}
 ```
 
-### 三个声部与动效
+轴：`audience` exec·operator·expert·public｜`task` decide·scan·explore·learn·persuade｜`medium` live·static·print·projector｜`density` sparse·medium·dense｜`session` glance·read·daily｜`tone` warm·neutral·precise。
 
-HTML 标题、正文、数据分别核对实际生效的字体栈，包括 SVG 标签与纯数字。每个声部都先列主字体，再列 macOS、Windows、Linux 的 CJK 字体，最后列通用族。例如标题用 `"Songti SC", SimSun, "Noto Serif CJK SC", serif`，正文用 `"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`，数据用 `Menlo, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans Mono CJK SC", monospace` 并启用等宽数字。
-[10 行动效示例](cards/motion.css)给出分批入场与 SVG 描线。默认呈现完整内容，只在 `@media (prefers-reduced-motion: no-preference)` 启用动画，并在 `@media print` 还原终态。`diagnose` 用 `D-motion`、`D-cjk-fonts` 标出需要修订的位置。
+```bash
+prism.py lookup --surface ppt --brief brief.json --intent "balance change"
+prism.py lookup --surface html --axes "task=decide,medium=projector" [--flags no_drivers] [--brand keynote-signal]
+prism.py lookup --explain <id>     # 机制、R1–R6、D-*、R-*、hard:<check>、透镜卡（含 skeleton）、brand:<name>
+```
 
-### 本地像素审阅
+- 输出 <2048 B：≤3 条机制、0–2 张透镜、品牌摘要、`resolved` 裁定（`winner`/`both`/`ask`），省掉的列在 `omitted`。
+- `evidence` 键对应卡片 `applicable_when`，前提全获正面支持才入选；`--flags` 排除始终生效。
+- 内置品牌 `editorial-research`、`obsidian-precision`、`keynote-signal`，自定义照 `brands/*.yaml` 放入。
+- 账本最近 3 条同一底色家族时附 1 行 `avoid_recent`；用户明确要的风格永远优先。
 
-`inspect out.html --brief brief.json --out-dir inspect_out` 输出编号接触表、五维审阅提示和评分 schema。HTML 每 900px 分页，打印 brief 按实际 PDF 分页；PPTX 通过本机 LibreOffice 和 Poppler 渲染。图片与字体请放本地，渲染无需模型或网络 API。
-将评分存为同目录的 `scores.json`，运行 `inspect --scores inspect_out/scores.json`。每维需填写 0–10 分、页码、A1–H6 坐标与具体观察。低于 42/50 时 CLI 按页、行、列列出返工动作。同目录重渲后进入第二轮；仍低于门槛时交人工裁定。制作者填 `self`，即使满分也需交独立审阅者填 `blind`。目录内的本地评分回执支持重复提交与轮次追踪。
+```bash
+prism.py ledger add out.html [--project P] [--mode Persuade]   # 交付后记录指纹
+prism.py ledger list [--last 8]
+prism.py ledger check out.html [--last 3]
+prism.py compare a.html b.html c.html                          # Track X 三方向两两比对
+```
+
+指纹取 HTML 的 1440×900 首屏：OKLab 色距 `<0.06` 为同色，32×20 边缘骨架相关 `>0.75` 为同骨。`is_reskin`（换色不换骨）或 `is_clone`（色骨皆同）为真即重搭该方向骨架。
+
+## Node 3 · 全力承诺构建 + Craft Floor
+
+- **双媒介原生**：PPT 用原生文本、表格、图表，每个文字 run 同时声明 Latin 与 East Asian 字体，讲稿放备注。HTML 用语义元素承载证据，控件只在有真实输入输出时出现；多平台裁切从同一源出。
+- **空间先于边框**：留白与字阶能分层就不加框，不套卡片。
+- **定制默认表面**：`::selection`、`scrollbar-color`、数字 `tabular-nums`。
+- **三层色角色**：中性底 / 身份色 / 语义色；语义色指向具体状态，不用数字上标充当状态签，转灰度后结构仍可读。
+- **三声部字体**：标题、正文、数据各列主字体 → macOS/Windows/Linux CJK 字体 → 通用族。
+- **动效**：内容默认可见，动画只放 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 [cards/motion.css](cards/motion.css)。
+- **按证据选图**：人物、物件、现场用授权真图并保留可见署名；数量、时间、因果用原生图表/SVG；氛围、概念按 `image_route` 生成并注“示意”，禁真人肖像、占位框和 `role: evidence`。
+- **放手做**：强模型默认放手做；`diagnose` 连续 2 轮报同类结构问题或宿主看不到图时，改逐屏截图核对。
+
+## Node 4 · 统一机械安检 `diagnose`
+
+```bash
+prism.py diagnose out.html --brief brief.json [--assets assets.json] [--viewports 1440x900,1920x1080,1512x982] --out diagnosis.json
+prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
+```
+
+**硬边界（不可豁免，失败退出码 1）**：`B-facts` 可见页与备注事实覆盖｜`B-contrast` 正文 4.5:1、大字 3:1、压图文字实测｜`B-geometry` 溢出、碰撞、文字被遮挡｜`B-liveness` PPTX 原生对象、HTML 控件真实变化｜`B-viewport` HTML 屏幕三视口无横溢且居中｜`B-assets` 署名、示意图注、无占位｜`B-hidden-at-rest` 内容默认 `opacity:0` 依赖 JS 才显现。
+
+**AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距全大写眉标｜`R-template-punct` `A · B · C` 中点串、尾箭头 `→`、装饰圆点｜`R-accent-word` 标题单词换色或斜体｜`R-nonseq-num` 非步骤区块的 01/02/03｜`R-nested-card` 卡片套卡片或同款卡 ≥6｜`R-crowded-head` 标题贴上一区块多于贴自身正文｜`R-mono-costume` 非代码短标签用等宽｜`R-claude-default` 未指定品牌时落入暖纸+衬线+陶土色｜`R-sibling-clone` 与账本最近 3 条色骨皆同。
+
+**场景诊断 `D-*`**：按轴触发，给实测值、影响、修法与置信度；含 `D-motion`、`D-cjk-fonts`。
+
+- `--waive ID:理由` 可重复。`R-*` 理由须 ≥24 字符、含非套话实词、不同规则不复用；`B-*` 一律拒绝。
+- 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"` 只查备注；支持 `value`/`text`/`must_include`（可含 `{"regex":"…"}`）。打印按 print CSS 核验；static/print/projector 的控件记为不适用。
+- 素材清单：`{"assets":[{"id":"portrait","kind":"licensed","role":"evidence","license":"CC BY 4.0","credit":"摄影者"}]}`，生成图写 `"kind":"generated","role":"concept","caption":"光线示意"`；`id` 对应 HTML id/`data-asset` 或 PPTX 图片形状名。授权真伪仍须回原始页确认。
+- 修后重跑；硬失败清零、major 已修或已豁免才交付，三轮未解的 major 列为待办。
+
+## Node 5 · 独立盲审 `inspect`
+
+```bash
+prism.py inspect out.html --brief brief.json --out-dir inspect_out
+prism.py inspect --scores inspect_out/scores.json
+```
+
+接触表顶部为 480px 缩略图，下方逐页 A–H×1–6 网格（HTML 每 900px 一页，打印按 PDF 分页，PPTX 经 LibreOffice）；`page_facts` 给每页空白率与字数。离线渲染，缺本地资源即报错。
+
+审阅：缩略图看 3 秒写下主角与矛盾 → 换牌测试（换成无关行业名称骨架仍成立则 `brand_swap_passed=false`）→ 五维 `hook/narrative/typography/contrast/finish` 各 0–10 分，附页、格、观察与改法。
+
+- `preserve` 必填 1–2 条：最有辨识度、返工时不能磨平的做法。
+- `disposition`：`ship`（≥42/50 且换牌通过）｜`fix`（按页格返工，保护 preserve）｜`rebuild`（<30、换牌失败或骨架模板化，重搭骨架不打补丁）｜`recapture`（截图异常，重截不耗轮次）。
+- 制作者填 `reviewer: "self"`，自评满分也要独立审阅者填 `"blind"`；`status: independent_pass` 才算盲审通过。最多两轮，第二轮仍未过交人工裁定。
+
+## Node 6 · 结果先行交付 + 反应闭环
+
+1. 首行给可打开的结果（路径或本机预览链接）和一句核心变化；不贴工具流水账，安检与盲审结论一行带过，未解项列待办。
+2. 末尾给最多 3 条“接下来可以做”，第 1 条标 `[推荐]`，写清得到什么与代价，如 `1. [推荐] 出 Web/1200×630/1080×1350 传播图，约 1 轮`、`2. bolder / quieter / distill`、`3. adapt pptx`。用户回编号或动词即进 Track S。
+3. 交付 HTML 后 `ledger add`。用户明确说出稳定偏好才记 `prism.py pref add "原话" --scope <范围> [--evidence 出处]`，只在该范围生效。

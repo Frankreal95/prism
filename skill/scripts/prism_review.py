@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -31,7 +32,7 @@ def score_schema(sheet_id=None, pages=None):
                                 "evidence": {"type": "array", "minItems": 1, "items": {
                                     "type": "object", "additionalProperties": False, "properties": place,
                                     "required": ["page", "cell", "observation"]}}}}
-    required = ["reviewer", "round", "dimensions"]
+    required = ["reviewer", "round", "dimensions", "disposition", "preserve"]
     if sheet_id:
         required.append("sheet_id")
     return {
@@ -41,6 +42,9 @@ def score_schema(sheet_id=None, pages=None):
         "properties": {
             "sheet_id": {"const": sheet_id} if sheet_id else text,
             "reviewer": {"enum": ["self", "blind"]}, "round": {"type": "integer", "minimum": 1, "maximum": 2},
+            "disposition": {"enum": ["ship", "fix", "rebuild", "recapture"]},
+            "preserve": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": True, "items": text},
+            "brand_swap_passed": {"type": "boolean"}, "brand_swap_note": text,
             "final_independent_pass": {"type": "boolean"}, "total": {"type": "integer", "minimum": 0, "maximum": 50},
             "dimensions": {"type": "object", "additionalProperties": False, "required": list(DIMENSIONS),
                            "properties": {key: {"$ref": "#/$defs/dimension"} for key in DIMENSIONS}},
@@ -57,7 +61,7 @@ def run_renderer(command):
         raise ValueError(f"{Path(command[0]).name} could not render the artifact: {exc.stderr or exc}") from exc
 
 
-def pdf_pages(pdf, work):
+def pdf_pages(pdf, work, word_counts=None):
     binary = shutil.which("pdftoppm")
     if not binary:
         raise ValueError("Install Poppler (pdftoppm) to inspect paginated output.")
@@ -70,10 +74,19 @@ def pdf_pages(pdf, work):
     for path in paths:
         with Image.open(path) as im:
             pages.append(im.convert("RGB"))
+    if word_counts is not None and shutil.which("pdftotext"):
+        text = work / "page-text.txt"
+        run_renderer(["pdftotext", "-enc", "UTF-8", str(pdf), str(text)])
+        parts = text.read_text(encoding="utf-8").split("\f")
+        if parts and not parts[-1].strip():
+            parts.pop()
+        if len(parts) != len(pages):
+            raise ValueError("PDF text and rendered page counts differ.")
+        word_counts.extend(len(re.findall(r"[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+", part)) for part in parts)
     return pages
 
 
-def render_pages(path, brief, work, launch_chromium):
+def render_pages(path, brief, work, launch_chromium, word_counts=None):
     suffix = path.suffix.lower()
     if suffix == ".pptx":
         binary = shutil.which("soffice") or shutil.which("libreoffice")
@@ -84,7 +97,7 @@ def render_pages(path, brief, work, launch_chromium):
         pdf = work / path.with_suffix(".pdf").name
         if not pdf.is_file():
             raise ValueError("LibreOffice produced no PDF. Check the input presentation.")
-        return pdf_pages(pdf, work)
+        return pdf_pages(pdf, work, word_counts)
     if suffix != ".html":
         raise ValueError("inspect accepts an .html or .pptx artifact")
     from playwright.sync_api import Error as BrowserError, sync_playwright
@@ -114,14 +127,28 @@ def render_pages(path, brief, work, launch_chromium):
             if printing:
                 pdf = work / "print.pdf"
                 page.pdf(path=str(pdf), print_background=True, prefer_css_page_size=True)
-                return pdf_pages(pdf, work)
+                return pdf_pages(pdf, work, word_counts)
             with Image.open(BytesIO(page.screenshot(full_page=True, animations="disabled"))) as im:
                 source = im.convert("RGB")
             pages = []
             for y in range(0, source.height, 900):
-                tile = Image.new("RGB", (source.width, 900), "#eeeeec")
-                tile.paste(source.crop((0, y, source.width, min(source.height, y + 900))))
-                pages.append(tile)
+                pages.append(source.crop((0, y, source.width, min(source.height, y + 900))))
+            if word_counts is not None:
+                # Assign each rendered word to its own screen slice, including paragraphs spanning slices.
+                word_counts.extend(page.evaluate(r"""count => {
+                    const counts = Array(count).fill(0), range = document.createRange();
+                    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                    for (let n; n = walker.nextNode();) {
+                        const e = n.parentElement;
+                        if (e.closest('script,style,template') || !e.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
+                        for (const m of n.textContent.matchAll(/[\p{Script=Han}]|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu)) {
+                            range.setStart(n,m.index); range.setEnd(n,m.index+m[0].length);
+                            const r = range.getBoundingClientRect(), i = Math.floor((r.top+r.height/2+scrollY)/900);
+                            if (r.width && r.height && r.right > 0 && r.left < innerWidth && i >= 0 && i < count) counts[i]++;
+                        }
+                    }
+                    return counts;
+                }""", len(pages)))
             return pages
         except BrowserError as exc:
             raise ValueError(f"Chromium could not render {path.name}. Check its local images, fonts and styles. {exc.message}") from exc
@@ -131,16 +158,22 @@ def render_pages(path, brief, work, launch_chromium):
 
 def make_sheet(pages):
     max_w, max_h = 850, 850
+    first = pages[0]
+    squint = first.resize((480, max(1, round(first.height * 480 / first.width))), Image.Resampling.LANCZOS)
+    header = squint.height + 48
+    pages = [p.copy() for p in pages]
     for im in pages:
         im.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
     w, h = max(im.width for im in pages), max(im.height for im in pages)
     cols = min(2, len(pages))
-    sheet = Image.new("RGB", (cols * (w + 48) + 12, math.ceil(len(pages) / cols) * (h + 64) + 12), "#eeefed")
+    sheet = Image.new("RGB", (max(536, cols * (w + 48) + 12), header + math.ceil(len(pages) / cols) * (h + 64) + 12), "#eeefed")
     draw = ImageDraw.Draw(sheet)
     title, tick = ImageFont.load_default(size=15), ImageFont.load_default(size=13)
+    draw.text((44, 8), "3s Squint (480px)", font=title, fill="#27302f")
+    sheet.paste(squint, (44, 32))
     for i, im in enumerate(pages):
         x = 44 + (i % cols) * (w + 48)
-        y = 56 + (i // cols) * (h + 64)
+        y = header + 56 + (i // cols) * (h + 64)
         draw.text((x, y-43), f"PAGE {i+1:02d}", font=title, fill="#27302f")
         draw.text((x + im.width, y-43), f"{i+1} / {len(pages)}", font=tick, anchor="ra", fill="#465350")
         grid = Image.new("RGBA", im.size)
@@ -163,18 +196,26 @@ def make_sheet(pages):
 
 def prepare(path, brief, out_dir, launch_chromium):
     path = path.resolve(strict=True)
+    word_counts = []
     with tempfile.TemporaryDirectory(prefix="prism-inspect-") as tmp:
-        pages = render_pages(path, brief, Path(tmp), launch_chromium)
+        pages = render_pages(path, brief, Path(tmp), launch_chromium, word_counts)
+    facts = []
+    for i, im in enumerate(pages):
+        area = im.width * im.height
+        dominant = max(n for n, _ in im.getcolors(area))
+        facts.append({"page": i+1, "blank_ratio": dominant/area, "word_count": word_counts[i] if word_counts else None})
     sheet = make_sheet(pages)
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "contact_sheet.png"
     sheet.save(target)
     sheet_id = hashlib.sha256(target.read_bytes()).hexdigest()
     schema = score_schema(sheet_id, len(pages))
-    schema["x-prism"] = {"artifact": path.name, "pages": len(pages)}
+    schema["x-prism"] = {"artifact": path.name, "pages": len(pages), "page_facts": facts}
     (out_dir / "scores.schema.json").write_text(json.dumps(schema, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     prompt = [
-        "# 五维像素审阅", "", f"审阅 contact_sheet.png 的 {len(pages)} 页。每一页单独按 A–H 列、1–6 行定位。",
+        "# 五维像素审阅", "", "先看顶部 3s Squint (480px) 三秒，移开视线，写下记住的主角和矛盾。",
+        "再做 Brand-Swap Test，设想换成另一行业的名称和主角。如果画面骨架仍然适用，填 brand_swap_passed=false。",
+        "用 brand_swap_note 记录依据。", "", f"审阅 contact_sheet.png 的 {len(pages)} 页。每一页单独按 A–H 列、1–6 行定位。",
         "逐项打 0–10 整数分，并记录页码、格子和实际看到的元素。需要返工的格子写具体修改动作。", "",
         *[f"- `{k}`　{v}" for k, v in DIMENSIONS.items()], "",
     ]
@@ -183,11 +224,14 @@ def prepare(path, brief, out_dir, launch_chromium):
     prompt += ["## 交回评分", "", f"把 scores.json 与本图放在同一目录，sheet_id 填 `{sheet_id}`。",
                '填写 reviewer（制作者填 "self"，独立盲审者填 "blind"）、round（1 或 2）及五项 dimensions。',
                '单项格式为 `{"score":8,"evidence":[{"page":1,"cell":"B2","observation":"可定位的观察","action":"具体改法"}]}`。',
-               "运行 `prism.py inspect --scores scores.json`。总分低于 42 时按清单修改，在同目录重新生成接触表并提交第二轮。",
-               "第二轮仍低于 42 时交人工裁定。达到 42 的自评仍需独立审阅。", ""]
-    (out_dir / "inspect_prompt.md").write_text("\n".join(prompt), encoding="utf-8")
-    return {"pages": len(pages), "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
-        ("contact_sheet", "contact_sheet.png"), ("prompt", "inspect_prompt.md"), ("schema", "scores.schema.json"))}}
+               "在 preserve 填写 1–2 个必须保留的具体长处，写明所在页与做法。disposition 四选一。",
+               "ship 需总分至少 42 且通过换牌测试。fix 按页码和格子列出改法，保留已锁定的长处。",
+               "总分低于 30 或换牌失败选 rebuild，重搭材料关系与构图。截图缺失或失真选 recapture，重截后使用同一轮次。",
+               "运行 prism.py inspect --scores scores.json。在同一目录重渲修改后的作品。第二轮仍需返工时交人工裁定。自评达到门槛仍需独立审阅。", ""]
+    for name in ("review_prompt.md", "inspect_prompt.md"):
+        (out_dir / name).write_text("\n".join(prompt), encoding="utf-8")
+    return {"pages": len(pages), "page_facts": facts, "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
+        ("contact_sheet", "contact_sheet.png"), ("prompt", "review_prompt.md"), ("schema", "scores.schema.json"))}}
 
 
 def assess(path):
@@ -213,11 +257,29 @@ def assess(path):
     total = sum(d["score"] for d in dimensions.values())
     if doc.get("total", total) != total:
         raise ValueError("total must equal the five dimension scores")
-    independent = reviewer == "blind" and total >= 42 and doc.get("final_independent_pass", True)
-    if doc.get("final_independent_pass") and not independent:
-        raise ValueError("A final independent pass requires a blind review of at least 42/50.")
+    disposition = doc["disposition"]
+    base = {"reviewer": reviewer, "round": current, "total": total, "sheet_verified": bound,
+            "preserve": doc["preserve"], "brand_swap_passed": doc.get("brand_swap_passed")}
+    if "brand_swap_note" in doc:
+        base["brand_swap_note"] = doc["brand_swap_note"]
+    if disposition == "recapture":
+        return {**base, "disposition": disposition, "status": "recapture", "round_consumed": False,
+                "final_independent_pass": False, "next_round": current, "rework_checklist": [],
+                "directive": "Recapture the artifact, then review the new sheet in this same round."}
+    directive = None
+    if disposition == "rebuild" or total < 30 or doc.get("brand_swap_passed") is False:
+        disposition = "rebuild"
+        trigger = "Brand-Swap Test failed" if doc.get("brand_swap_passed") is False else (
+            "Score below 30/50" if total < 30 else "Reviewer requested a rebuild")
+        directive = f"{trigger}. Rebuild the layout skeleton around this material and its reader; keep the preserve list."
+    elif disposition == "ship" and total < 42:
+        disposition = "fix"
+        directive = "Ship requires at least 42/50. Revise the cited cells while protecting the preserve list."
+    independent = reviewer == "blind" and disposition == "ship" and doc.get("final_independent_pass", True)
+    if doc.get("final_independent_pass") and not independent and disposition != "rebuild":
+        raise ValueError("A final independent pass requires a blind ship decision of at least 42/50 with no failed Brand-Swap Test.")
     checklist = []
-    if total < 42:
+    if disposition == "fix":
         for key, dimension in dimensions.items():
             if dimension["score"] == 10:
                 continue
@@ -226,15 +288,22 @@ def assess(path):
                     raise ValueError(f"{key} {point['cell']}: supply a rework action for this observation")
                 checklist.append({"dimension": key, **point})
         checklist.sort(key=lambda p: (p["page"], p["cell"][1], p["cell"][0], p["dimension"]))
+    groups = {}
+    for point in checklist:
+        cells = groups.setdefault(point["page"], {})
+        cells.setdefault(point["cell"], []).append({k: point[k] for k in ("dimension", "observation", "action")})
     receipt = hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     # Scores can be resubmitted. Two simultaneous reviewers cannot consume the same slot twice.
     db = sqlite3.connect(directory / ".prism-review.sqlite3", isolation_level=None)
     try:
         db.execute("BEGIN IMMEDIATE")
         db.execute("""CREATE TABLE IF NOT EXISTS reviews
-            (artifact TEXT, round INTEGER, reviewer TEXT, sheet TEXT, receipt TEXT, total INTEGER,
+            (artifact TEXT, round INTEGER, reviewer TEXT, sheet TEXT, receipt TEXT, total INTEGER, disposition TEXT,
              PRIMARY KEY (artifact, round, reviewer))""")
-        previous = db.execute("SELECT round, reviewer, sheet, receipt, total FROM reviews WHERE artifact=?", (artifact,)).fetchall()
+        if "disposition" not in {row[1] for row in db.execute("PRAGMA table_info(reviews)")}:
+            db.execute("ALTER TABLE reviews ADD COLUMN disposition TEXT")
+            db.execute("UPDATE reviews SET disposition = CASE WHEN total < 42 THEN 'fix' ELSE 'ship' END")
+        previous = db.execute("SELECT round, reviewer, sheet, receipt, disposition FROM reviews WHERE artifact=?", (artifact,)).fetchall()
         slot = next((row for row in previous if row[:2] == (current, reviewer)), None)
         if slot and slot[3] != receipt:
             raise ValueError("This reviewer already submitted this round. Keep the receipt and use the next rework round.")
@@ -242,17 +311,21 @@ def assess(path):
             if any(r[0] > current for r in previous):
                 raise ValueError("That review round has closed.")
             if current == 2:
-                failures = [r for r in previous if r[0] == 1 and r[4] < 42]
+                failures = [r for r in previous if r[0] == 1 and r[4] in ("fix", "rebuild")]
                 if not failures:
-                    raise ValueError("Round 2 requires a below-threshold first round in the same directory.")
+                    raise ValueError("Round 2 requires a first-round fix or rebuild in the same directory.")
                 if bound and any(r[2] == sheet_id for r in failures):
                     raise ValueError("Render the revised artifact before scoring round 2.")
-            db.execute("INSERT INTO reviews VALUES (?,?,?,?,?,?)", (artifact, current, reviewer, doc.get("sheet_id"), receipt, total))
+            db.execute("INSERT INTO reviews VALUES (?,?,?,?,?,?,?)",
+                       (artifact, current, reviewer, doc.get("sheet_id"), receipt, total, disposition))
         db.commit()
     finally:
         db.close()
-    status = ("independent_pass" if independent else "awaiting_blind_review") if total >= 42 else (
-        "rework" if current == 1 else "needs_human_review")
-    return {"reviewer": reviewer, "round": current, "total": total, "sheet_verified": bound,
+    if disposition == "ship":
+        status = "independent_pass" if independent else "awaiting_blind_review"
+    else:
+        status = ("rebuild" if disposition == "rebuild" else "rework") if current == 1 else "needs_human_review"
+    return {**base, "disposition": disposition, "directive": directive, "round_consumed": True,
             "final_independent_pass": independent, "status": status,
-            "next_round": 2 if status == "rework" else None, "rework_checklist": checklist}
+            "next_round": 2 if status in ("rework", "rebuild") else None, "rework_checklist": checklist,
+            "rework_by_page": [{"page": page, "cells": cells} for page, cells in groups.items()]}
