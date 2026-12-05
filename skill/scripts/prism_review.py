@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 DIMENSIONS = {
     "hook": "三秒内能否指出主角与矛盾",
-    "narrative": "图解是否让读者读出材料中的关系",
+    "narrative": "读者能否顺着 事件/结论 → 机制 → 证据 → 影响 → 边界/未知项 五环读通材料中的关系",
     "typography": "标题、正文与数据是否各有声部",
     "contrast": "底色与信号色是否支持阅读",
     "finish": "裁切、换行、对齐与收尾是否完整",
@@ -218,6 +218,11 @@ def prepare(path, brief, out_dir, launch_chromium):
         "用 brand_swap_note 记录依据。", "", f"审阅 contact_sheet.png 的 {len(pages)} 页。每一页单独按 A–H 列、1–6 行定位。",
         "逐项打 0–10 整数分，并记录页码、格子和实际看到的元素。需要返工的格子写具体修改动作。", "",
         *[f"- `{k}`　{v}" for k, v in DIMENSIONS.items()], "",
+        "## 审阅口径", "",
+        "- 区分两种语言：给用户的对话与选择卡必须零黑话；作品正文要保留专业深度，不能为了好懂把机制和证据删浅。",
+        "- `narrative` 做五环读者测试：事件/结论 → 机制 → 证据 → 影响 → 边界/未知项。每缺一环在对应页格记一条，缺环越多分越低。",
+        "- 领域术语旁边有白话释义的不扣分；没有释义、读者必须猜的术语记入 `narrative` 或 `typography` 的证据。",
+        "- 标出 `min-height:100vh` 或 `900px` 之类撑出的大片空白页格，以及被分页或截屏切断的 `<figure>` 图表，记入 `finish`。", "",
     ]
     if brief:
         prompt += ["## 读者任务", "", *(f"- {brief['reader'][k]}" for k in ("action", "success", "decision_basis")), ""]

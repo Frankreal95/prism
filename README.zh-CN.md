@@ -9,7 +9,7 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-171717.svg)](pyproject.toml)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20·%20Codex%20·%20Antigravity%20·%20Cursor-171717.svg)](skill/SKILL.md)
 
-**v4.0** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
+**v4.1** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
 
 </div>
 
@@ -19,7 +19,7 @@
 
 | `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` |
 |:---:|:---:|:---:|:---:|
-| 单次检索占用的上下文（不用整包加载约 210 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
+| 单次检索占用的上下文（不用整包加载约 240 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
 
 ## 为什么模板会拖累前沿模型
 
@@ -27,21 +27,25 @@
 
 - **放大器宪章：只放大，不设笼。** Prism 提供像素级物理规律（WCAG 对比度、字阶比、强调色面积配额），以及写明成立机制和 `when_not_to_use` 避坑警报的标杆透镜。不规定任何类名，不借用任何品牌色值。模型可以融合、重构甚至推翻任何一条参考。
 - **材料与读者优先（Material-First + Audience-First）。** 先读原件与委托，把读者动作、必须同看的证据和成功条件写进第二次生成指令，再据此起草。遇到表达难点时可用 `lookup --brief`，只返回材料满足前提的透镜，结果可以为空。
-- **硬边界与软镜像分离。** `verify` 只拦客观错误：事实缺失、对比度低于 4.5:1、溢出、文字重叠或被遮挡、整页位图、点了没反应的按钮、三个视口下横向溢出或不居中、内容要等 JavaScript 才显现。任何一项不过就退出码 1。审美相关的指标（色彩占比、强调色配额、字阶、卡片数）只作为遥测数据返回，由模型对照截图自己判断。
+- **硬边界与软镜像分离。** `verify` 只拦客观错误：事实缺失、对比度低于 4.5:1、溢出、文字重叠或被遮挡、整页位图、点了没反应的按钮、三个视口下横向溢出或不居中、内容要等 JavaScript 才显现或首屏文字静止不透明度低于 0.85。任何一项不过就退出码 1。审美相关的指标（色彩占比、强调色配额、字阶、卡片数）只作为遥测数据返回，由模型对照截图自己判断。
 
-## v4.0 新变化：六节点工作流
+## v4.1 新变化：动态多色系
 
-[`skill/SKILL.md`](skill/SKILL.md)（不到 11 KB）把每个任务过一遍六个节点，小改可以跳过大部分。
+`prism.py palette` 每次按题目现算三套色系，不复用固定模板：**A** 浅底互补对撞（默认推荐），**B** 带主色相的纸底，用一对邻近色加一枚对比宝石色，**C** 深墨舞台（打印与投影改为脆白底）。它根据主题、读者动作和场景轴自动选色数：2 色按 70:30，3 色按 60:25:15，4 色等分并给每色配 ● ▲ ■ ◆ 形状标记。纯标准库的 OKLCH 求解器保证正文 ≥ 10.5:1、注释 ≥ 4.8:1，每个通道色对底色与卡片 ≥ 4.5:1。2–3 色时明度差 ≥ 0.06。模拟红色盲与绿色盲后，任意两色的 OKLab 色差仍 ≥ 0.06。没给品牌锚色时，它避开默认紫靛区间，并排开账本最近 3 条用过的色相。`--swatch` 生成离线 A/B/C 并排预览页。每套方案都附 `--p-*` CSS 变量，所以 `recolor B` 只换变量，不用重建。brief 写 `palette_k` 后，`D-hue-noise` 阈值放宽为 `max(3, k+2)`。
+
+v4.1 还有两项改动。`B-hidden-at-rest` 现在也拦首屏标题与导语静止时不透明度低于 0.85 的情况。盲审提示按“结论 → 机制 → 证据 → 影响 → 边界”五环读者测试给 `narrative` 打分，同时标出 `100vh` 撑出的空白和跨页断开的图。
+
+[`skill/SKILL.md`](skill/SKILL.md)（不到 11.5 KB）把每个任务过一遍六个节点，小改可以跳过大部分。
 
 | 节点 | 做什么 | 对应命令 |
 |---|---|---|
-| **0 · 分诊** | 四条轨道：**S** 外科微调（精修动词 `bolder` · `quieter` · `distill` · `recast` · `adapt`）、**M** 标准构建、**X** 用户要求时才出 3 个方向同屏比选、**R** 只读审片。能力探测自动选生图来源。 | `env`、`pref`、`compare` |
-| **1 · 盘点** | 材料够或用户说“直接做”就 0 提问；否则只问 1 次、最多 3 个人话问题并附推荐默认项。开头 4 行设计契约直接开工。表面模式（`Persuade` · `Operate` · `Read` · `Experience`）决定审美野心尺度。 | — |
+| **0 · 分诊** | 四条轨道：**S** 外科微调（精修动词 `bolder` · `quieter` · `distill` · `recast` · `recolor` · `adapt`）、**M** 标准构建、**X** 用户要求时才出 3 个方向同屏比选、**R** 只读审片。能力探测自动选生图来源。 | `env`、`pref`、`compare` |
+| **1 · 盘点** | 门控双通道改写：对内写专业 brief，对用户只说人话。`palette --swatch` 出 A/B/C 三套色系。只有同时满足四个条件才发 1 张零黑话选择卡并标 `[推荐: 1A]`：0→1 新作、无品牌参考、用户没说“直接做”、宿主能等回复；否则 0 提问。开头 4 行设计契约和表面模式（`Persuade` · `Operate` · `Read` · `Experience`）决定审美野心尺度。 | `palette` |
 | **2 · 骨架先行** | 先从材料起原创骨架，再按需做 `< 2 KiB` 因果检索（可以 0 透镜）。最近 3 次 HTML 交付落在同一底色家族时，本地指纹账本让检索多返回 1 行 `avoid_recent`。 | `lookup`、`ledger` |
-| **3 · 构建** | 原生 PPTX 对象且每个文字 run 声明中西文字体；HTML 用真控件；空间先于边框；三层色角色；按证据需要选图。 | — |
+| **3 · 构建** | 原生 PPTX 对象且每个文字 run 声明中西文字体；HTML 用真控件；颜色绑定 `--p-*`；正文答全读者 5 问；禁 `100vh` 撑空白；按证据需要选图。 | — |
 | **4 · 机械安检** | 7 项不可豁免硬边界（`B-*`）+ 9 项可豁免的 2026 AI 味反射检查（`R-*`）+ 场景诊断（`D-*`）。豁免 `R-*` 须写至少 24 字符的具体理由。 | `diagnose`、`verify` |
 | **5 · 独立盲审** | 接触表带 480px 三秒缩略图与 A1–H6 网格，换牌测试，必填 `preserve` 保留锁，四态裁决 `ship` · `fix` · `rebuild` · `recapture`。 | `inspect` |
-| **6 · 结果先行交付** | 首行给可打开的结果，末尾最多 3 条“接下来可以做”，第 1 条标 `[推荐]`。只在用户明确表达时记录稳定偏好。 | `pref add`、`ledger add` |
+| **6 · 结果先行交付** | 首行给可打开的结果，接着如实写 How it went 与未知边界，末尾最多 3 条“接下来可以做”（如 `recolor B`），第 1 条标 `[推荐]`。 | `pref add`、`ledger add` |
 
 硬边界：`B-facts`、`B-contrast`、`B-geometry`（含文字遮挡）、`B-liveness`、`B-viewport`、`B-assets`、`B-hidden-at-rest`。
 反射检查（HTML）：`R-eyebrow`、`R-template-punct`、`R-accent-word`、`R-nonseq-num`、`R-nested-card`、`R-crowded-head`、`R-mono-costume`、`R-claude-default`、`R-sibling-clone`。
@@ -54,7 +58,7 @@
 |---|---|---|---|
 | **咨询顾问与分析师** | `用 prism 把 q3-board.pptx 重排成高管级 deck，所有数字一个不能丢，保持原生可编辑，品牌用 keynote-signal。` | 灰字配灰底，对比度不到 4.5:1；整页罗列要点；截图直接糊成整页 | 对比度违规 **8 → 0**；原生对象 **26 → 50**；整页位图 0 张 |
 | **创业者与独立开发者** | `用 prism 把这个融资落地页改成投资人能自己调参数的决策推演台，品牌用 obsidian-precision。` | 紫色渐变、emoji 功能卡；筛选按钮和 CTA 点了没反应 | 死控件组 **3/3 → 0/7**；高饱和紫色像素占比 **64.2% → 0%** |
-| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KiB（对比约 210 KB）**；冷启动 **1.09 ms**；任一项不过就退出码 1 |
+| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KiB（对比约 240 KB）**；冷启动 **1.09 ms**；任一项不过就退出码 1 |
 | **品牌团队** | `用 prism 加载我们的品牌 yaml，强调色只用来标状态并守住面积配额，最后报告 brand_accent_share。` | 品牌色要么完全缺席，要么铺满背景，什么都不突出 | 案例 1 品牌强调色占比 **0% → 2.29%**，在 keynote-signal 的 ≤ 10% 配额内 |
 
 ## 三个案例：改造前后对比
@@ -144,6 +148,7 @@ python3 skill/scripts/prism.py lookup      --surface ppt --axes "audience=exec,t
 python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # 单条完整因果记录
 python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # 一次测量同时完成硬检查与场景诊断
+python3 skill/scripts/prism.py palette     --brief brief.json --swatch swatch.html [--k auto|2|3|4] [--anchor "#0F766E"]   # A/B/C 色系
 python3 skill/scripts/prism.py env                                         # 依赖、宿主、生图路由
 python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
 python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # 记录本地视觉指纹
@@ -168,6 +173,7 @@ PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `
 | `pref` | `list [--scope]`、`set KEY VALUE`、`unset KEY`、`add TEXT --scope S [--evidence]` | 设置存 `~/.prism/preferences.json`，带范围的偏好存 `~/.prism/preferences.jsonl`。 |
 | `ledger` | `add FILE.html [--project] [--mode]`、`list [--last 8]`、`check FILE.html [--last 3]` | 指纹（底色家族、调色板、标题字体、32×20 边缘骨架）存 `~/.prism/ledger.jsonl`。 |
 | `compare` | 两个或以上 `.html` | 两两给出 OKLab 色距与骨架相关系数，以及 `is_reskin` / `is_clone`。 |
+| `palette` | `--brief`、`--axes`、`--intent`、`--k auto\|2\|3\|4`、`--count 1–3`、`--anchor #HEX`、`--swatch FILE.html`、`--out` | A/B/C 方案：底色、卡片、正文、注释、细线、焦点色，每个色相的 hex/洗色/实底字色/对比度/OKLCH，`css_vars`，账本排斥说明与 `brief_hint.palette_k`。仅用标准库。 |
 
 本机状态存放在 `~/.prism/`（可用 `PRISM_HOME` 改到技能目录之外），不进仓库。
 
@@ -175,7 +181,7 @@ Brief 包含 `reader`、`axes`、`evidence`、`facts`、`unknowns`。其中事�
 
 内置品牌包：`editorial-research`（研究机构白纸 + 钴蓝）、`obsidian-precision`（近黑底 + 单一天蓝强调）、`keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 yaml 即可。
 
-**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。约 210 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.0 为 210,330 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0 未改动这条检索路径。
+**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。约 240 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.1 为 241,109 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.1 未改动这条检索路径。
 
 ## 许可证
 

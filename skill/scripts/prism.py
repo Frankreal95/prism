@@ -185,6 +185,10 @@ def read_brief(path):
             raise ValueError(f"--brief evidence.{feature} needs a nonempty source location or a boolean")
     if not isinstance(brief.get("unknowns", []), list):
         raise ValueError("--brief unknowns must be a list")
+    if "palette_k" in brief and brief["palette_k"] not in (2, 3, 4):
+        raise ValueError("--brief palette_k must be 2, 3 or 4")
+    if "palette" in brief and not (isinstance(brief["palette"], dict) and isinstance(brief["palette"].get("hues", []), list)):
+        raise ValueError("--brief palette must be a scheme object from prism.py palette")
     return {**brief, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
 
 def rank_mechanisms(axes, intent=""):
@@ -1252,9 +1256,9 @@ def boundary_findings(checks, axes):
                 measured += f"; {first_cover['text']!r} covered by {first_cover['covered_by']}"
                 fix = "Move the covering layer clear of the text and check its stacking order."
         elif key == "hidden_at_rest":
-            measured = "opacity=0: " + ", ".join(c["issues"])
-            why = "The reader cannot see this content at initial load with reduced motion."
-            fix = "Show the resting content before enabling any reveal effect."
+            measured = "opacity=0, or first-screen text below 0.85: " + ", ".join(c["issues"])
+            why = "The reader cannot see this content, or sees it washed out, at initial load with reduced motion."
+            fix = "Show the resting content at full opacity before enabling any reveal effect."
         elif key == "viewport_fit":
             measured = "; ".join(f"{v['w']}x{v['h']} left_gap={v['left_gap']} right_gap={v['right_gap']} "
                                  f"scrollWidth={v['scrollWidth']}" for v in c["viewports"] if not v["passed"])
@@ -1301,6 +1305,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True,
                                   assets=manifest, viewports=viewports)
     measured = signals(path, raw, shares, report)
+    # A declared 2-4 hue palette plus its positive/negative pair is not hue noise.
+    palette_k = (brief or {}).get("palette_k") or len(((brief or {}).get("palette") or {}).get("hues", []))
     hits = []
     for fid, (metric, why, fix) in SAFETY_RULES.items():
         locations = raw.get(metric, [])
@@ -1309,12 +1315,13 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                              why_it_hurts_scenario=why, causal_fix=fix, waivable=True, confidence="measured"))
     for rule in causal()["diagnostics"]:
         value = measured[rule["metric"]]
+        limit = max(3, int(palette_k) + 2) if rule["id"] == "D-hue-noise" and palette_k >= 2 else rule["value"]
         scene = next((terms for _, terms in rule["_when"] if holds(terms, axes)), None)
-        if value is None or scene is None or any(holds(c, axes) for c in rule["_skip"]) or not OPS[rule["op"]](value, rule["value"]):
+        if value is None or scene is None or any(holds(c, axes) for c in rule["_skip"]) or not OPS[rule["op"]](value, limit):
             continue
         context = ", ".join(f"{a}={axes[a]}" for a, _ in scene)
         hits.append(dict(id=rule["id"], tier="diagnostic", severity=rule["severity"], mechanism=rule["mechanism"],
-                         measured=f"{rule['metric']}={round(value, 4):g}; flagged when {rule['op']} {rule['value']:g}",
+                         measured=f"{rule['metric']}={round(value, 4):g}; flagged when {rule['op']} {limit:g}",
                          why_it_hurts_scenario=(f"For {context}: " if context else "") + rule["harm"].format(value=value),
                          causal_fix=rule["fix"], waivable=True, confidence=rule["confidence"]))
     if "fingerprint" in raw:
@@ -1349,6 +1356,7 @@ def main(argv=None):
     ledger = companion("prism_ledger")
     env.add_parsers(subs)
     ledger.add_parsers(subs)
+    companion("prism_color").add_parsers(subs)
     review = subs.add_parser("inspect", help="Render a local contact sheet or validate a pixel review")
     mode = review.add_mutually_exclusive_group(required=True)
     mode.add_argument("path", nargs="?", type=Path)
@@ -1385,7 +1393,7 @@ def main(argv=None):
     if args.action == "lookup" and not (args.surface or args.explain):
         parser.error("lookup requires --surface (or --explain RULE_ID)")
     try:
-        if args.action in ("lookup", "diagnose"):
+        if args.action in ("lookup", "diagnose", "palette"):
             brief = read_brief(args.brief) if args.brief else None
             axes = {**(brief["axes"] if brief else {}), **parse_axes(args.axes or "")}
         if args.action == "env":
@@ -1394,6 +1402,8 @@ def main(argv=None):
             result = env.preferences(args, env.state_home())
         elif args.action in ("ledger", "compare"):
             result = ledger.command(args, env.state_home(), launch_chromium)
+        elif args.action == "palette":
+            result = companion("prism_color").command(args, brief, axes, ledger.recent(env.state_home(), 3))
         elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
