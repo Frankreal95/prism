@@ -173,9 +173,8 @@
   .fine code { font-family: var(--mono); color: var(--ink); }
 
   /* cli */
-  .cli { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--hairline); }
+  .cli { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
   .cli > div { padding: 24px; background: var(--surface); }
-  .cli > div + div { border-left: 1px solid var(--hairline); }
   .cli code { font: 600 15px/1.4 var(--mono); color: var(--ink); }
   .cli p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 
@@ -213,7 +212,7 @@
 
     <div class="kpis">
       <div class="kpi">
-        <div class="num">&lt; 2 KiB <small>vs 162 KB</small></div>
+        <div class="num">&lt; 2 KiB <small>vs 246 KB</small></div>
         <p>A causal <code>lookup</code> includes the winning mechanism IDs in fewer than 2048 UTF-8 bytes.</p>
       </div>
       <div class="kpi">
@@ -401,7 +400,7 @@
         <dl>
           <dt>Prompt</dt><dd class="prompt">Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.</dd>
           <dt>Breaks without</dt><dd>Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code.</dd>
-          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KiB vs 162 KB</b>; <b>1.09 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
+          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KiB vs 246 KB</b>; <b>1.09 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
         </dl>
       </div>
       <div class="persona">
@@ -474,6 +473,9 @@
       <div><code>deconstruct</code><p>Measure fills, font colors, whitespace and type sizes of an existing deck or page.</p></div>
       <div><code>diagnose</code><p>Run hard checks and scenario diagnostics together. Supply <code>--assets</code> to check credits and image-overlay contrast. Use <code>verify</code> for hard checks alone. Both exit 1 on a hard failure.</p></div>
       <div><code>inspect</code><p>Render the numbered local contact sheet. Validate five scores and coordinate-level observations with <code>--scores</code>.</p></div>
+      <div><code>palette</code><p>Generate 3 dynamic OKLCH multi-hue schemes (2–4 hues, WCAG ≥ 4.5:1, CVD-safe) from intent or <code>--anchor</code>, plus an offline <code>--swatch</code> selector.</p></div>
+      <div><code>ledger / compare</code><p>Record design fingerprints and block consecutive clones or colour-only reskins via OKLab palette distance and edge-map correlation.</p></div>
+      <div><code>env / pref</code><p>Probe local Playwright, LibreOffice and image routes in &lt; 1s; store explicit scoped user preferences across sessions.</p></div>
     </div>
   </div>
 </section>
