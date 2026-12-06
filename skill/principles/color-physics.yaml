@@ -27,7 +27,7 @@ chromatics:
 
   - id: role-layered-palette
     principle: "颜色按角色分三层且互不借用：中性底/表面（占大头）→ 身份色（固定标识实体/平台，全篇不变，图例只出现一次）→ 语义色（只表达更好/更差/随条件翻转）。身份层 = 1 焦点色 + 2/3/4 条身份/类别对撞通道：2 色 70:30、3 色 60:25:15、4 色等分且每色必配形状标记（● ▲ ■ ◆）。数据状态（合成/待核）用纹理+每列或每卡一个药丸编码，不占身份或语义通道。"
-    generator: "prism.py palette [--brief brief.json] [--intent 主题] [--k auto|2|3|4] [--anchor #HEX] --swatch swatch.html 动态生成 A（浅底互补对撞）/ B（有色纸底邻近+宝石对撞）/ C（深墨舞台，print/projector 改脆白正交）三套；求解器保证正文 ≥10.5:1、注释 ≥4.8:1、每个通道色对底与表面 ≥4.5:1、2–3 色明度差 ≥0.06、红绿色盲 ΔE ≥0.06，并按账本最近 3 条排斥撞脸色相。HTML 只用其 --p-* 变量绑定颜色。"
+    generator: "prism.py palette [--brief brief.json] [--intent 主题] [--k auto|2|3|4] [--anchor #HEX] --swatch swatch.html 动态生成 A（浅底互补对撞）/ B（有色纸底邻近+宝石对撞）/ C（深墨舞台，print/projector 改脆白正交）三套；求解器保证正文 ≥10.5:1、注释 ≥4.8:1、每个通道色对底与表面 ≥4.5:1、2–3 色明度差 ≥0.06、红绿色盲 ΔE ≥0.06（模拟色先裁剪并量化为可显示的 8-bit sRGB 再计算），并按账本最近 3 条排斥撞脸色相。HTML 只用其 --p-* 变量绑定颜色。"
     measurement_method: "截图核对：遮住图例仍能分清两方；把语义色换灰后结论方向仍由正负号与位置可读；状态标记不改变数字基线。brief 写 palette_k 后 D-hue-noise 阈值放宽为 max(3, k+2)。"
     when_to_break: "单实体报告无身份色层时，语义色可承担唯一强调；品牌规范指定的身份色优先。"
 

@@ -78,9 +78,11 @@ def test_explicit_k_shapes_every_scheme(k, ratio, markers):
         assert [h["role"] for h in s["hues"]] == [f"c{i}" for i in range(1, k + 1)]
         assert s["focal"] in {h["hex"] for h in s["hues"]}
         names = {"--p-ground", "--p-surface", "--p-ink", "--p-muted", "--p-line"}
-        names |= {f"--p-c{i}" for i in range(1, k + 1)} | {f"--p-c{i}-tint" for i in range(1, k + 1)}
+        names |= {f"--p-c{i}{suffix}" for i in range(1, k + 1) for suffix in ("", "-tint", "-fill-ink")} | {"--p-focal"}
         assert set(s["css_vars"]) == names
         assert s["css_vars"]["--p-ground"] == s["ground"] and s["css_vars"]["--p-c1"] == s["hues"][0]["hex"]
+        assert s["css_vars"]["--p-focal"] == s["focal"]
+        assert all(s["css_vars"][f"--p-{h['role']}-fill-ink"] == h["on_fill"] for h in s["hues"])
 
 
 def test_wcag_grayscale_cvd_and_slop_guarantees():
@@ -124,8 +126,11 @@ def test_schemes_differ_and_b_avoids_the_default_paper_cluster():
         assert len({tuple(h["hex"] for h in s["hues"]) for s in (a, b, c)}) == 3
         assert c["polarity"] == ("light" if axes.get("medium") in ("print", "projector") else "dark")
         assert a["ground"] in ("#FFFFFF", "#F8F9FA") and b["ground"] not in ("#FFFFFF", "#F8F9FA")
-        assert not ledger.default_palette({"headline_serif": True, "bg_hex": b["ground"],
-                                           "accent_hexes": [h["hex"] for h in b["hues"]]})
+        for s in (a, b, c):  # P2-5: every unbranded light scheme, on its ground and its surface
+            if s["polarity"] == "light":
+                assert not any(ledger.default_palette({"headline_serif": True, "bg_hex": g,
+                                                       "accent_hexes": [h["hex"] for h in s["hues"]]})
+                               for g in (s["ground"], s["surface"])), (intent, axes, k, s["id"])
 
 
 def test_dynamic_seeding_and_determinism():
@@ -219,7 +224,10 @@ main{{padding:48px 96px}}.row{{display:flex;gap:24px}}.row div{{width:200px;heig
 
 
 @pytest.mark.parametrize("extra,fires", [({}, True), ({"palette_k": 2}, True), ({"palette_k": 3}, False),
-                                         ({"palette_k": 4}, False), ({"palette": {"hues": [{}, {}, {}, {}]}}, False)])
+                                         ({"palette_k": 4}, False),
+                                         ({"palette": {"k": 4, "hues": [{"role": f"c{i}", "hex": h} for i, h in
+                                                                    enumerate(("#B95700", "#008039", "#006785", "#8F105C"), 1)]}},
+                                          False)])
 def test_diagnose_hue_noise_respects_declared_palette(tmp_path, extra, fires):
     blocks = "".join(f'<div style="background:{c}"></div>' for c in ("#C62828", "#8A7A00", "#2E7D32", "#00838F", "#1565C0"))
     page = tmp_path / "hues.html"
@@ -242,3 +250,286 @@ def test_brief_rejects_malformed_palette_fields(tmp_path):
         brief = tmp_path / "brief.json"
         brief.write_text(json.dumps({"reader": json.loads(REASON), **bad}))
         assert b"palette" in run("diagnose", page, "--brief", brief, code=2).stderr
+
+
+# ---------------------------------------------------------------- regressions from the 0419885 adversarial review
+def palette_raw(*args, cwd=None):
+    return subprocess.run([sys.executable, "-B", str(SCRIPT), "palette", *map(str, args)], capture_output=True,
+                          timeout=60, cwd=cwd)
+
+
+def test_p0_1_aliased_brief_swatch_and_out_are_refused_before_any_write(tmp_path):
+    brief = tmp_path / "b.json"
+    brief.write_text(json.dumps({"reader": json.loads(REASON), "axes": {"task": "decide"}}))
+    card = tmp_path / "card.html"
+    card.write_bytes(b"<p>keep me</p>")
+    (tmp_path / "sub").mkdir()
+    link = tmp_path / "link.html"
+    link.symlink_to(card)
+    before = {p: p.read_bytes() for p in (brief, card)}
+    for args, cwd in [(("--brief", brief, "--swatch", brief), None),
+                      (("--brief", brief, "--out", brief), None),
+                      (("--swatch", card, "--out", card), None),
+                      (("--swatch", "card.html", "--out", "sub/../card.html"), tmp_path),
+                      (("--swatch", card, "--out", link), None),
+                      (("--brief", "sub/../b.json", "--swatch", "./b.json"), tmp_path)]:
+        proc = palette_raw(*args, cwd=cwd)
+        assert proc.returncode == 2 and b"refusing to overwrite" in proc.stderr, (args, proc.stderr)
+        assert {p: p.read_bytes() for p in (brief, card)} == before, args
+    assert link.is_symlink() and not (tmp_path / "sub" / "card.html").exists()
+    proc = subprocess.run([sys.executable, "-B", str(SCRIPT), "diagnose", card, "--out", link], capture_output=True, timeout=60)
+    assert proc.returncode == 2 and card.read_bytes() == before[card]
+    ok = palette_raw("--brief", brief, "--swatch", tmp_path / "s.html", "--out", tmp_path / "p.json")
+    assert ok.returncode == 0 and (tmp_path / "s.html").exists() and json.loads((tmp_path / "p.json").read_text())["schemes"]
+
+
+def test_p0_1_case_only_output_aliases_are_refused_before_either_exists(tmp_path):
+    # On case-insensitive APFS/NTFS these two names are one file; neither exists yet, so samefile cannot help.
+    proc = palette_raw("--swatch", "Color-Proof.html", "--out", "color-proof.HTML", cwd=tmp_path)
+    assert proc.returncode == 2 and b"refusing to overwrite" in proc.stderr, proc.stderr
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("palette_field", [
+    {"hues": [None] * 8}, {}, {"hues": []}, {"hues": [{}, {}, {}]}, {"hues": [{"hex": "#B95700"}]},
+    {"hues": [{"hex": "#B95700"}, {"hex": "teal"}]}, {"k": 3, "hues": [{"hex": "#B95700"}, {"hex": "#006785"}]},
+    {"hues": [{"hex": "#B95700"}, {"hex": "#006785"}]},  # roles are required
+    {"hues": [{"role": False, "hex": "#FF0000"}] * 4}, {"hues": [{"role": " ", "hex": "#B95700"}, {"role": "c2", "hex": "#006785"}]},
+    {"hues": [{"role": "c1", "hex": "#B95700"}, {"role": "c1", "hex": "#006785"}]}])
+def test_p1_1_invalid_palette_hues_are_rejected(tmp_path, palette_field):
+    page = tmp_path / "p.html"
+    page.write_text("<h1>x</h1>")
+    brief = tmp_path / "brief.json"
+    brief.write_text(json.dumps({"reader": json.loads(REASON), "palette": palette_field}))
+    assert b"palette" in run("diagnose", page, "--brief", brief, code=2).stderr
+    assert b"palette" in run("palette", "--brief", brief, code=2).stderr
+
+
+def test_p1_1_brief_normalises_one_palette_k(tmp_path):
+    hues = [{"role": "c1", "hex": "#B95700"}, {"role": "c2", "hex": "#006785"}, {"role": "c3", "hex": "#8F105C"}]
+    brief = tmp_path / "brief.json"
+    for extra, expected in [({"palette": {"k": 3, "hues": hues}}, 3), ({"palette_k": 3, "palette": {"hues": hues}}, 3),
+                            ({"palette_k": 4}, 4), ({}, None)]:
+        brief.write_text(json.dumps({"reader": json.loads(REASON), **extra}))
+        assert engine.read_brief(brief).get("palette_k") == expected
+    for bad in ({"palette_k": 2, "palette": {"hues": hues}}, {"palette_k": True}):
+        brief.write_text(json.dumps({"reader": json.loads(REASON), **bad}))
+        with pytest.raises(ValueError, match="palette"):
+            engine.read_brief(brief)
+
+
+def test_p1_2_repel_clears_every_recent_hue_or_says_it_could_not():
+    recent = [{"palette": [{"rgb": rgb, "share": 1}], "bg_class": "neutral"}
+              for rgb in ([171, 109, 166], [160, 131, 42], [0, 151, 170])]
+    result = color.generate("AI 6", recent=recent)
+    hues = [color.entry_hue(e) for e in recent]
+    assert result["ledger"]["recent_hues"] == [330, 90, 210] and result["ledger"]["repelled"]
+    h0 = color.repel(color.unslop(color.THEMES[7]["hue"]), recent, color.seed_hue("AI 6|k=2", {})[2], True)[0]
+    assert all(color.hue_gap(h, h0) > color.REPEL_WINDOW for h in hues)
+    assert all(color.hue_gap(h, result["h0"]) > color.REPEL_WINDOW - .05 for h in hues)  # h0 is reported to 0.1°
+    assert not color.SLOP_BAND[0] - color.SLOP_CLEARANCE < h0 < color.SLOP_BAND[1] + color.SLOP_CLEARANCE
+    full = [{"palette": [{"rgb": list(color.hex_rgb(color.oklch_hex(.6, .12, h))), "share": 1}], "bg_class": "neutral"}
+            for h in range(0, 360, 40)]
+    h_full, info = color.repel(100., full, bytes(8), False)
+    assert h_full == 100. and not info["repelled"] and "seed kept" in info["reasons"][-1]
+
+
+def test_p1_3_generator_and_d_default_violet_share_one_predicate(tmp_path):
+    assert color.default_violet("#6D49A2") and not color.default_violet("#2CA02C") and not color.default_violet("#7A7484")
+    for intent, axes, k, result in all_schemes():
+        for s in result["schemes"]:
+            assert not [v for v in s["css_vars"].values() if color.default_violet(v)], (intent, axes, k, s["id"])
+    result = color.generate("新闻", {"medium": "static"}, k=2)
+    for s in result["schemes"]:
+        assert "#6D49A2" not in s["css_vars"].values()
+        blocks = "".join(f'<div style="background:{h["hex"]};width:{h["share"] * 4}px"></div>' for h in s["hues"])
+        tints = "".join(f'<div style="background:{h["tint"]}"></div>' for h in s["hues"])
+        page = tmp_path / f"scheme-{s['id']}.html"
+        page.write_text(f"""<!doctype html><style>body{{margin:0;background:{s['ground']};color:{s['ink']};font:18px Arial}}
+main{{padding:48px 96px}}h1{{font:600 40px Georgia,serif;margin:0 0 16px}}.row{{display:flex;gap:24px}}
+.row div{{height:160px;flex:none}}.tints div{{width:200px;height:60px}}</style><main><h1>Field report</h1>
+<p>Each block is one series.</p><div class="row">{blocks}</div><div class="row tints">{tints}</div></main>""")
+        found = json.loads(run("diagnose", page, "--axes", "medium=static", "--viewports", "1440x900").stdout)
+        ids = {f["id"] for f in found["findings"]}
+        assert "D-default-violet" not in ids and "R-claude-default" not in ids, (s["id"], found["findings"])
+
+
+def displayed_dichromat(value, kind):
+    """Independent re-derivation: project, clip to [0, 1], quantise to 8-bit sRGB, then OKLab."""
+    linear = [color._decode(c / 255) for c in color.hex_rgb(value)]
+    rows = color.CVD[kind]
+    out = []
+    for row in rows:
+        v = min(max(sum(w * c for w, c in zip(row, linear)), 0.), 1.)
+        out.append(color._decode(round(color._encode(v) * 255) / 255))
+    return ledger.oklab([round(color._encode(c) * 255) for c in out])
+
+
+@pytest.mark.parametrize("kwargs", [{"anchor": "#BC662D", "k": 4}, {"intent": "能源", "axes": {"medium": "print"}, "k": 4}])
+def test_p1_4_cvd_separation_holds_after_srgb_clip_and_quantise(kwargs):
+    assert color.simulate("#B95700", "deuteranopia") == pytest.approx(displayed_dichromat("#B95700", "deuteranopia"), abs=1e-6)
+    for s in color.generate(**kwargs)["schemes"]:
+        hexes = [h["hex"] for h in s["hues"]]
+        for i in range(len(hexes)):
+            for j in range(i + 1, len(hexes)):
+                for kind in color.CVD:
+                    d = math.dist(displayed_dichromat(hexes[i], kind), displayed_dichromat(hexes[j], kind))
+                    assert d >= .06, (s["id"], hexes[i], hexes[j], kind, d)
+
+
+def swatch_for(tmp_path, *args):
+    out, swatch = tmp_path / "palettes.json", tmp_path / "swatch.html"
+    run("palette", *args, "--swatch", swatch, "--out", out)
+    return json.loads(out.read_text()), swatch
+
+
+def test_p1_5_swatch_chart_colours_bind_to_variables_and_follow_a_swap(tmp_path):
+    import re
+    result, swatch = swatch_for(tmp_path, "--intent", "四家云厂商竞品对比", "--axes", "task=decide")
+    page = swatch.read_text()
+    svgs = re.findall(r"<svg.*?</svg>", page, re.S)
+    assert len(svgs) == 3
+    for svg in svgs:
+        assert not re.search(r"#[0-9A-Fa-f]{6}", svg), svg[:200]
+        assert "var(--p-c1)" in svg and "var(--p-focal)" in svg and "var(--p-ink)" in svg
+    for ratio in re.findall(r'<div class="ratio".*?</div>', page, re.S):
+        assert not re.search(r"#[0-9A-Fa-f]{6}", ratio) and "var(--p-c1)" in ratio
+    assert 'class="tag focal" style="background:var(--p-focal);color:var(--p-c' in page
+    from playwright.sync_api import sync_playwright
+    a, b = result["schemes"][:2]
+    with sync_playwright() as pw:
+        browser = engine.launch_chromium(pw)
+        try:
+            tab = browser.new_page()
+            tab.goto(swatch.as_uri())
+            style = ";".join(f"{k}:{v}" for k, v in b["css_vars"].items())
+            colours = tab.evaluate("""style => {
+                const plan = document.querySelector('.plan'); plan.setAttribute('style', style);
+                const get = (sel, prop) => getComputedStyle(plan.querySelector(sel))[prop];
+                return {bar: get('rect[data-series="c1"]', 'fill'), last: get('rect[data-series="c4"]', 'fill'),
+                        focal: get('circle.focal', 'fill'), ratio: get('.ratio span', 'backgroundColor'),
+                        tag: get('.tag.focal', 'backgroundColor')};
+            }""", style)
+        finally:
+            browser.close()
+    rgb = lambda value: "rgb({}, {}, {})".format(*color.hex_rgb(value))
+    assert colours == {"bar": rgb(b["hues"][0]["hex"]), "last": rgb(b["hues"][3]["hex"]), "focal": rgb(b["focal"]),
+                       "ratio": rgb(b["hues"][0]["hex"]), "tag": rgb(b["focal"])}
+    assert rgb(a["hues"][0]["hex"]) != colours["bar"]
+
+
+def test_p1_6_first_screen_opacity_covers_h3_article_and_bottom_but_not_offscreen(tmp_path):
+    path = tmp_path / "fade.html"
+    path.write_text("""<!doctype html><style>body{margin:0;font:18px Arial,sans-serif;color:#111;background:#fff}
+    .f{opacity:.8}#bottom{position:absolute;top:820px;left:40px;margin:0}#away{position:absolute;left:-3000px;top:40px;margin:0}
+    </style><h3 id="sub" class="f">Quarter in review</h3><article><p id="lede" class="f">Revenue rose in every region.</p></article>
+    <h2 id="away" class="f">Next slide</h2><h1 id="bottom" class="f">Bottom of the first screen</h1>""")
+    result = json.loads(run("diagnose", path, "--axes", "medium=static", "--viewports", "1440x900", code=1).stdout)
+    issues = result["boundary_checks"]["hidden_at_rest"]["issues"]
+    assert sorted(issues) == ["#bottom", "#lede", "#sub"]
+    path.write_text(path.read_text().replace(".f{opacity:.8}", ".f{opacity:1}"))
+    assert json.loads(run("diagnose", path, "--axes", "medium=static", "--viewports", "1440x900").stdout)[
+        "boundary_checks"]["hidden_at_rest"]["passed"]
+
+
+def test_p2_1_k_priority_brief_palette_then_lists_then_text_then_axes():
+    hues3 = {"hues": [{"hex": "#B95700"}, {"hex": "#006785"}, {"hex": "#8F105C"}]}
+    two_way = {"reader": {"action": "两方案对比"}}
+    first = color.generate("", {"task": "decide"}, {**two_way, "palette_k": 4})
+    assert first["k"] == 4 and first["brief_hint"] == {"palette_k": 4} and first["k_basis"] == "brief.palette_k"
+    assert color.generate("", {}, {**two_way, "palette": hues3})["k"] == 3
+    assert color.generate("", {"task": "decide"}, {"competitors": ["a", "b", "c"]})["k"] == 3
+    assert color.generate("", {"task": "learn"}, {"competitors": ["a", "b"]})["k"] == 2
+    assert color.generate("", {}, {"options": list("abcdef")})["k"] == 4
+    assert color.generate("", {}, {"palette_k": 4, "competitors": ["a", "b"]}, k=3)["k_basis"] == "set by --k"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("13家厂商", 4), ("10家厂商", 4), ("3 competitors", 3), ("page four of two plans", 2),
+    ("version three: compare A vs B", 2), ("版本 2.4 个别功能对比", 2), ("第三阶段复盘", 2), ("2024年市场报告", 2),
+    ("v4 release review", 2), ("十二家供应商", 4), ("两家银行", 2),
+    ("seven-page comparison of two vendors", 2), ("page twenty-four of two plans", 2), ("十一家厂商", 4),
+    ("section four of two plans", 2), ("二十三家厂商", 4), ("三家厂商", 3),
+    ("compare twenty-four vendors", 4), ("four-vendor comparison", 4), ("three-pillar strategy", 3),
+    ("a three-step review", 2), ("twenty-four-page review", 2)])
+def test_p2_2_counts_need_whole_numbers_and_skip_page_version_ordinal(text, expected):
+    assert color.infer_k(text, {"task": "decide"}, None)[0] == expected
+
+
+@pytest.mark.parametrize("text,theme", [("医疗", "health"), ("气候", "environment"), ("医院", "health"),
+                                        ("医院A", "health"), ("climate", "environment"), ("", "finance")])
+def test_p2_3_subject_words_beat_axes(text, theme):
+    axes = {"audience": "exec", "task": "decide"}
+    assert color.seed_hue(text, axes)[0]["id"] == theme
+    assert color.generate(text, axes)["seed"]["theme"] == theme  # the CLI seeds with "<text>|k=<k>"
+
+
+def test_p2_4_entry_hue_skips_the_ledger_ground():
+    from PIL import Image
+    image = Image.new("RGB", (100, 100), "#006699")
+    image.paste(Image.new("RGB", (10, 10), "#FF7700"), (0, 0))
+    entry = ledger.fingerprint_pixels(image, {"ground": None})
+    assert entry["bg_hex"] == "#006699" and entry["palette"][0]["rgb"] == [0, 102, 153]
+    assert color.hue_gap(color.entry_hue(entry), color.hex_oklch("#FF7700")[2]) < 1
+    legacy = {k: v for k, v in entry.items() if k != "bg_hex"}
+    assert color.hue_gap(color.entry_hue(legacy), color.hex_oklch("#006699")[2]) < 1
+
+
+def test_p2_5_light_scheme_a_with_serif_avoids_r_claude_default():
+    a = color.generate("新闻", {"medium": "static"}, k=2)["schemes"][0]
+    for ground in (a["ground"], a["surface"]):
+        assert not ledger.default_palette({"headline_serif": True, "bg_hex": ground,
+                                           "accent_hexes": [h["hex"] for h in a["hues"]]})
+
+
+def test_p2_6_gamut_map_takes_the_first_interval_from_the_neutral_axis():
+    L, h = .452, 264.06
+    inside = lambda c: color._in_gamut(color.oklab_linear(L, c * math.cos(math.radians(h)), c * math.sin(math.radians(h))))
+    assert inside(.26) and not inside(.29) and inside(.313)  # the boundary is not monotonic along this ray
+    assert color.oklch_hex(L, .313, h) == "#0000FF"           # in-gamut requests are kept
+    mapped = [color.oklch_hex(L, c, h) for c in (.29, .315, .4, .417, .5005, .6, .626)]  # bisection alone jumped at .417
+    assert len(set(mapped)) == 1                              # every overshoot lands on the same first-interval edge
+    chroma = color.hex_oklch(mapped[0])[1]
+    assert .26 <= chroma < .28 and color.hue_gap(color.hex_oklch(mapped[0])[2], h) < 1
+
+
+def test_p2_6_gamut_map_finds_a_first_gap_narrower_than_any_sampling_step():
+    L, h = .4, 264.201
+    inside = lambda c: color._in_gamut(color.oklab_linear(L, c * math.cos(math.radians(h)), c * math.sin(math.radians(h))))
+    assert inside(.25) and not inside(.255) and inside(.26)  # first out-of-gamut gap is ~0.0088 wide
+    assert color.oklch_hex(L, .277, h) == "#001ECB"          # the 0.01-step scan stepped over it and returned #0200D9
+    assert color.oklch_hex(L, .2555, h) == "#001ECB"
+
+
+def test_p2_7_p2_8_swatch_has_no_reflex_or_boundary_findings_and_markers_sit_on_bars(tmp_path):
+    import re
+    result, swatch = swatch_for(tmp_path, "--intent", "四家云厂商竞品对比", "--axes", "task=decide")
+    page = swatch.read_text()
+    assert 'class="card"' not in page and 'class="rec"' not in page and "推荐" in page
+    assert not re.search(r"\s·\s[^<]*\s·\s", page.split("<body>")[1])
+    for x in result["schemes"][0]["hues"]:
+        assert f'background:{x["tint"]}' not in page.split("<body>")[1]
+    for svg in re.findall(r"<svg.*?</svg>", page, re.S):
+        bars = re.findall(r'<rect data-series="(c\d)" x="(\d+)" y="(\d+)" width="(\d+)"', svg)
+        marks = re.findall(r'<text data-series="(c\d)" x="([\d.]+)" y="(\d+)"[^>]*>(.)</text>', svg)
+        assert len(bars) == len(marks) == 12
+        for (series, x, y, w), (m_series, mx, my, glyph) in zip(bars, marks):
+            assert series == m_series and float(mx) == int(x) + int(w) / 2 and int(my) < int(y)
+            assert glyph == color.MARKERS[int(series[1:]) - 1]
+    found = json.loads(run("diagnose", swatch, "--axes", "medium=static", "--viewports", "1440x900").stdout)
+    bad = [f["id"] for f in found["findings"] if f["id"].startswith(("B-", "R-"))]
+    assert found["all_passed"] and not bad, bad
+
+
+def test_p2_9_empty_anchor_is_a_format_error():
+    assert b"#RRGGBB" in run("palette", "--anchor", "", code=2).stderr
+    with pytest.raises(ValueError, match="#RRGGBB"):
+        color.generate("新闻", anchor="")
+
+
+def test_p3_review_prompt_scopes_the_five_ring_test_to_full_reports(tmp_path):
+    page = tmp_path / "cover.html"
+    page.write_text("<style>body{margin:0;font:22px Arial,sans-serif}</style><h1>Cover</h1>")
+    report = json.loads(run("inspect", page, "--out-dir", tmp_path / "review").stdout)
+    line = next(l for l in Path(report["prompt"]).read_text().splitlines() if l.startswith("- `narrative` 的五环"))
+    assert "Read / Operate" in line and "封面" in line and "不机械套用" in line

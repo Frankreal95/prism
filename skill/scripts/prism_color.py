@@ -4,6 +4,7 @@
 three schemes (A light counterpoint, B tinted paper, C stage contrast) with paste-ready CSS variables.
 Standard library only.
 """
+import colorsys
 import hashlib
 import html
 import importlib.util
@@ -59,13 +60,30 @@ THEMES = [
      "en": ("design", "media", "film", "music", "art", "fashion", "creative", "festival", "launch", "campaign"),
      "zh": ("创意", "媒体", "设计", "音乐", "电影", "艺术", "时尚", "发布"), "axes": (("task", "persuade"),)},
 ]
-FOUR = re.compile(r"(?:[四五六七八九]|[4-9])\s*(?:家|个|維|维|类|類|种|款|方|位|条|项|大|组|款)|"
-                  r"\b(?:four|five|six)\b|\b[4-9]\s+(?:brands|competitors|rivals|players|options|vendors|dimensions|"
-                  r"categories|segments|markets|products|teams|regions|entities|series)\b", re.I)
-THREE = re.compile(r"(?:三|3)\s*(?:支柱|阶段|个|家|类|方|种|条|步|幕|层|部分)|\bthree\b|\bpillars?\b|\bthree[- ]act\b|"
-                   r"\b3\s+(?:stages|phases|pillars|steps|acts|parts)\b", re.I)
+# Entity counts. A number counts only as a whole value (no decimal or longer-number fragment) followed by an
+# entity word; English number words also count alone. Hyphen-joined English counts only as a compound followed by an
+# entity word (`twenty-four vendors`, always >= 4) or as `<number>-<entity>` (`four-vendor`, `two-sided`); other
+# hyphen modifiers (`seven-page`, `three-step`, `two-way`) never count. Page, version, chapter, section, step and
+# ordinal contexts never count. Chinese numerals cover 2-99 (`十一`, `二十三`).
+ZH_DIGITS = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+EN_NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+EN_TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?:one|two|three|four|five|six|seven|eight|nine)"
+EN_ENTITY = (r"(?:brand|competitor|rival|player|option|vendor|dimension|category|segment|market|product|team|region|"
+             r"entity|series|stage|phase|pillar|act|plan|scenario|company|country|sided)\b")
+ZH_UNIT = r"(?:支柱|阶段|部分|家|个|維|维|类|類|种|款|方|位|条|项|大|组|步|幕|层|期)"
+EN_NOUN = (r"(?:brands|competitors|rivals|players|options|vendors|dimensions|categories|segments|markets|products|teams|"
+           r"regions|entities|series|stages|phases|pillars|steps|acts|parts|plans|scenarios|companies|countries)\b")
+COUNT = re.compile(rf"(?<![\d.])(?P<arabic>\d+)(?!\.?\d)\s*(?:{ZH_UNIT}|{EN_NOUN})|"
+                   rf"(?<![一两二三四五六七八九十百千第])(?P<zh>[二三四五六七八九]?十[一二三四五六七八九]?|"
+                   rf"[两二三四五六七八九]){ZH_UNIT}|"
+                   rf"(?<!-)\b(?P<en_tens>{EN_TENS})\s+{EN_NOUN}|"
+                   rf"(?<!-)\b(?P<en_mod>{'|'.join(EN_NUMBERS)})-{EN_ENTITY}(?!-)|"
+                   rf"(?<!-)\b(?P<en>{'|'.join(EN_NUMBERS)})\b(?!-)|\b(?P<pillar>three[- ]act|pillars?)\b", re.I)
+NOT_A_COUNT = re.compile(r"(?:\b(?:page|pp?\.|version|ver\.?|v\.?|chapter|ch\.|section|sec\.|no\.|vol\.?|part|step)"
+                         r"\s*|#\s*|"
+                         r"(?:第|版本|版|页|章|节)\s*)$", re.I)
 BINARY = re.compile(r"\bvs\.?(?=\W|$)|\bversus\b|\bbefore\b.*\bafter\b|\bas[- ]is\b|\bto[- ]be\b|\bmyth|fact[- ]?check|"
-                    r"\bA/B\b|\btwo\b|现状|目标|对比|对账|辟谣|真假|谣言|二选一|两(?:家|方|种|个|期)", re.I)
+                    r"\bA/B\b|现状|目标|对比|对账|辟谣|真假|谣言|二选一", re.I)
 BRIEF_LISTS = ("entities", "competitors", "comparison", "compare", "series", "options", "players", "dimensions", "categories")
 
 
@@ -100,13 +118,15 @@ def linear_oklab(r, g, b):
             .0259040371*l + .7827717662*m - .8086757660*s)
 
 
+LMS_AB = ((.3963377774, .2158037573), (-.1055613458, -.0638541728), (-.0894841775, -1.2914855480))
+RGB_LMS = ((4.0767416621, -3.3077115913, .2309699292),
+           (-1.2684380046, 2.6097574011, -.3413193965),
+           (-.0041960863, -.7034186147, 1.7076147010))
+
+
 def oklab_linear(L, a, b):
-    l = (L + .3963377774*a + .2158037573*b) ** 3
-    m = (L - .1055613458*a - .0638541728*b) ** 3
-    s = (L - .0894841775*a - 1.2914855480*b) ** 3
-    return (4.0767416621*l - 3.3077115913*m + .2309699292*s,
-            -1.2684380046*l + 2.6097574011*m - .3413193965*s,
-            -.0041960863*l - .7034186147*m + 1.7076147010*s)
+    lms = [(L + ka * a + kb * b) ** 3 for ka, kb in LMS_AB]
+    return tuple(sum(w * v for w, v in zip(row, lms)) for row in RGB_LMS)
 
 
 def hex_oklab(value):
@@ -123,20 +143,50 @@ def _in_gamut(rgb):
 
 
 def oklch_hex(L, C, h):
-    """Gamut-map by bisecting chroma at fixed lightness and hue, then quantise to sRGB hex."""
+    """OKLCH -> sRGB hex. An in-gamut request is returned as is. An out-of-gamut request keeps L and h and takes the
+    upper edge of the first in-gamut chroma interval reachable from the neutral axis. The sRGB boundary along a
+    fixed-L, fixed-h ray is not monotonic (e.g. L=.452, h=264° is in gamut at C=.26, out at .28-.31 and back in at
+    .313), so a higher disjoint interval can exist; it is deliberately not used, so that raising C never jumps to a
+    disconnected colour. Along the ray every linear channel is a cubic in C, so its turning points are the roots of a
+    quadratic. Between consecutive turning points all channels are monotonic and the in-gamut set is one interval;
+    the first piece whose far end leaves the gamut is bisected, which finds the first edge without a sampling step."""
     L = min(max(L, 0.), 1.)
     rad = math.radians(h)
-    rgb = oklab_linear(L, C * math.cos(rad), C * math.sin(rad))
+    ks = [ka * math.cos(rad) + kb * math.sin(rad) for ka, kb in LMS_AB]
+
+    def at(c):
+        return oklab_linear(L, c * math.cos(rad), c * math.sin(rad))
+    rgb = at(C)
     if not _in_gamut(rgb):
-        lo, hi = 0., C
-        for _ in range(26):
+        stops = {C}
+        for row in RGB_LMS:  # d/dC sum w (L + C k)^3 = 3 sum w k (L + C k)^2 = 3 (qa C^2 + qb C + qc)
+            qa = sum(w * k ** 3 for w, k in zip(row, ks))
+            qb = 2 * L * sum(w * k ** 2 for w, k in zip(row, ks))
+            qc = L * L * sum(w * k for w, k in zip(row, ks))
+            if abs(qa) > 1e-12:
+                disc = qb * qb - 4 * qa * qc
+                roots = [(-qb + sign * math.sqrt(disc)) / (2 * qa) for sign in (1, -1)] if disc >= 0 else []
+            else:
+                roots = [-qc / qb] if abs(qb) > 1e-12 else []
+            stops.update(r for r in roots if 0 < r < C)
+        lo = 0.
+        for hi in sorted(stops):
+            if not _in_gamut(at(hi)):
+                break
+            lo = hi
+        for _ in range(40):
             mid = (lo + hi) / 2
-            if _in_gamut(oklab_linear(L, mid * math.cos(rad), mid * math.sin(rad))):
+            if _in_gamut(at(mid)):
                 lo = mid
             else:
                 hi = mid
-        rgb = oklab_linear(L, lo * math.cos(rad), lo * math.sin(rad))
-    return "#" + "".join(f"{round(min(max(_encode(min(max(c, 0.), 1.)), 0.), 1.) * 255):02X}" for c in rgb)
+        rgb = at(lo)
+    return "#" + "".join(f"{_quantise(c):02X}" for c in rgb)
+
+
+def _quantise(linear):
+    """Clip a linear-light channel to [0, 1] and encode it as the 8-bit sRGB value a display would receive."""
+    return round(min(max(_encode(min(max(linear, 0.), 1.)), 0.), 1.) * 255)
 
 
 def luminance(value):
@@ -155,18 +205,30 @@ CVD = {"protanopia": ((.11238, .88762, 0.), (.11238, .88762, 0.), (.00401, -.004
 
 
 def simulate(value, kind):
+    """OKLab of the dichromat view as an sRGB display shows it: project, clip to [0, 1], quantise to 8 bits."""
     rgb = [_decode(c / 255) for c in hex_rgb(value)]
-    return linear_oklab(*(sum(w * c for w, c in zip(row, rgb)) for row in CVD[kind]))
+    shown = (_decode(_quantise(sum(w * c for w, c in zip(row, rgb))) / 255) for row in CVD[kind])
+    return linear_oklab(*shown)
 
 
 def cvd_delta(a, b):
-    """Smallest OKLab distance between two colours under normal, protan and deutan vision."""
+    """Smallest OKLab distance between two colours under normal, protan and deutan vision (displayable sRGB)."""
     return min([math.dist(hex_oklab(a), hex_oklab(b))] + [math.dist(simulate(a, k), simulate(b, k)) for k in CVD])
 
 
 def hue_gap(a, b):
     d = abs(a - b) % 360
     return min(d, 360 - d)
+
+
+def default_violet(value):
+    """The single sRGB-hex predicate behind D-default-violet; prism.py measures page area with the same function.
+    Template violet/indigo: a chromatic colour (channel spread >= 32) with HSV hue 235-295°, S >= .35 and V >= .45."""
+    rgb = hex_rgb(value)
+    if max(rgb) - min(rgb) < 32:
+        return False
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+    return 235 <= h * 360 <= 295 and s >= .35 and v >= .45
 
 
 def unslop(h, forward=False):
@@ -204,16 +266,47 @@ def _text_of(intent, brief):
     return " ".join(filter(None, [intent, reader.get("action", "")]))
 
 
+def entity_count(text):
+    """Largest entity count the text states, clamped to 4, with the matched phrase; (None, None) if none."""
+    best = (None, None)
+    for match in COUNT.finditer(text):
+        if NOT_A_COUNT.search(text[:match.start()]):
+            continue
+        if match["arabic"]:
+            n = int(match["arabic"])
+        elif match["zh"]:
+            tens, ten, units = match["zh"].rpartition("十")
+            n = (ZH_DIGITS[tens] if tens else 1) * 10 + (ZH_DIGITS[units] if units else 0) if ten else ZH_DIGITS[units]
+        elif match["en_tens"]:
+            n = 20  # every twenty-one .. ninety-nine clamps to 4
+        elif match["en_mod"] or match["en"]:
+            n = EN_NUMBERS[(match["en_mod"] or match["en"]).lower()]
+        else:
+            n = 3
+        if n >= 2 and (best[0] is None or min(n, 4) > best[0]):
+            best = (min(n, 4), match.group(0).strip())
+    return best
+
+
 def infer_k(text, axes, brief):
+    """Priority: the brief's chosen palette, structured entity lists, stated counts, a binary cue, then the task axis."""
+    brief = brief or {}
+    hues = (brief.get("palette") or {}).get("hues") if isinstance(brief.get("palette"), dict) else None
+    if brief.get("palette_k") in (2, 3, 4):
+        return brief["palette_k"], "brief.palette_k"
+    if isinstance(hues, list) and 2 <= len(hues) <= 4:
+        return len(hues), f"brief.palette has {len(hues)} hues"
     for key in BRIEF_LISTS:
-        items = (brief or {}).get(key)
-        if isinstance(items, list) and len(items) >= 4:
-            return 4, f"brief.{key} has {len(items)} items"
-    for pattern, k, label in ((FOUR, 4, "four or more parallel entities"), (THREE, 3, "three pillars or stages"),
-                              (BINARY, 2, "a two-sided comparison")):
-        match = pattern.search(text)
-        if match:
-            return k, f"intent mentions {label} ({match.group(0).strip()!r})"
+        items = brief.get(key)
+        if isinstance(items, list) and len(items) >= 2:
+            return min(len(items), 4), f"brief.{key} has {len(items)} items"
+    k, phrase = entity_count(text)
+    if k:
+        label = {2: "two parallel entities", 3: "three pillars, stages or entities", 4: "four or more parallel entities"}[k]
+        return k, f"intent mentions {label} ({phrase!r})"
+    match = BINARY.search(text)
+    if match:
+        return 2, f"intent mentions a two-sided comparison ({match.group(0).strip()!r})"
     task = axes.get("task")
     if task in ("decide", "scan"):
         return 2, f"task={task} without three or more entities"
@@ -227,27 +320,42 @@ def seed_hue(text, axes):
     tokens = re.findall(r"[a-z]+", folded)
     digest = hashlib.sha256((text + "|" + ",".join(f"{k}={v}" for k, v in sorted(axes.items()))).encode()).digest()
 
-    def hits(theme):
+    def topic(theme):
         en = sum(any(t == stem or (len(stem) >= 4 and t.startswith(stem)) for t in tokens) for stem in theme["en"])
-        return 2 * (en + sum(word in folded for word in theme["zh"])) + sum(axes.get(a) == v for a, v in theme["axes"])
-    scores = [hits(t) for t in THEMES]
-    best = max(scores)
-    pool = [t for t, s in zip(THEMES, scores) if s == best] if best else THEMES
+        return en + sum(word in folded for word in theme["zh"])
+
+    # Subject words decide; axes only break a tie between equally named subjects (or pick when none is named).
+    pool = THEMES
+    for score in (topic, lambda t: sum(axes.get(a) == v for a, v in t["axes"])):
+        scores = [score(t) for t in pool]
+        if max(scores):
+            pool = [t for t, s in zip(pool, scores) if s == max(scores)]
     theme = pool[digest[0] % len(pool)]
     offset = int.from_bytes(digest[1:3], "big") % 45 - 22
     return theme, offset, digest
 
 
 def entry_hue(entry):
+    """Identity hue of a ledger entry: the largest chromatic palette item that is not the page ground itself."""
+    ground = hex_oklab(entry["bg_hex"]) if entry.get("bg_hex") else None
     for item in entry["palette"]:  # sorted by area share
-        L, a, b = linear_oklab(*(_decode(c / 255) for c in item["rgb"]))
-        if math.hypot(a, b) > .04:
-            return math.degrees(math.atan2(b, a)) % 360
+        lab = linear_oklab(*(_decode(c / 255) for c in item["rgb"]))
+        if ground is not None and math.dist(lab, ground) < .04:
+            continue
+        if math.hypot(lab[1], lab[2]) > .04:
+            return math.degrees(math.atan2(lab[2], lab[1])) % 360
     return None
 
 
+def _allowed(h, hues, avoid_slop):
+    lo, hi = SLOP_BAND[0] - SLOP_CLEARANCE, SLOP_BAND[1] + SLOP_CLEARANCE
+    return all(hue_gap(x, h) > REPEL_WINDOW for x in hues) and not (avoid_slop and lo < h % 360 < hi)
+
+
 def repel(h0, entries, digest, avoid_slop):
-    """Rotate h0 away from hues and ground polarity the last ledger entries already used."""
+    """Move h0 to the allowed hue nearest a forward rotation, clear of every recent hue by more than REPEL_WINDOW.
+    The allowed set is the circle minus each recent hue's window (and the slop band). The nearest allowed point
+    to the target is the target itself or an edge of a forbidden window, so testing those candidates is exact."""
     hues = [h for h in map(entry_hue, entries) if h is not None]
     polar = len(entries) == 3 and len({e["bg_class"] == "dark" for e in entries}) == 1
     step = 55 + digest[3] % 41
@@ -259,20 +367,24 @@ def repel(h0, entries, digest, avoid_slop):
         info["reasons"].append(f"last 3 used the same {'dark' if entries[0]['bg_class'] == 'dark' else 'light'} ground")
     if not info["reasons"]:
         return h0, info
-    start = h0
-    for _ in range(6):
-        h0 = (h0 + step) % 360
-        if avoid_slop:
-            h0 = unslop(h0, forward=True)
-        if all(hue_gap(h, h0) > REPEL_WINDOW for h in hues):
-            break
-    info.update(repelled=True, rotation=round((h0 - start) % 360))
-    return h0, info
+    target = (h0 + step) % 360
+    edge = REPEL_WINDOW + 1e-3
+    candidates = [target] + [(x + s * edge) % 360 for x in hues for s in (-1, 1)]
+    if avoid_slop:
+        candidates += [SLOP_BAND[0] - SLOP_CLEARANCE, SLOP_BAND[1] + SLOP_CLEARANCE]
+    allowed = [h for h in candidates if _allowed(h, hues, avoid_slop)]
+    if not allowed:
+        info["reasons"].append(f"no hue lies more than ±{REPEL_WINDOW:.0f}° from every recent hue; seed kept")
+        return h0, info
+    h = min(allowed, key=lambda x: (hue_gap(x, target), (x - target) % 360))
+    info.update(repelled=True, rotation=round((h - h0) % 360))
+    return h, info
 
 
 # ---------------------------------------------------------------- scheme construction
-def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard):
-    """Solve each role's lightness for contrast and grayscale order; rotate hues until CVD-separable."""
+def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_guard):
+    """Solve each role's lightness for contrast and grayscale order; rotate a hue until the roles are CVD-separable,
+    clear of the warm-paper/terracotta default on every light ground, and (unbranded) not default violet as final hex."""
     hues = [unslop(h) if avoid_slop else h % 360 for h in hues]
     ledger = _sibling("prism_ledger") if paper_guard else None
     for _ in range(80):
@@ -285,8 +397,10 @@ def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard):
             bound = L - step if light else L + step
         hexes = [r[3] for r in roles]
         rotate = next((j for i in range(k) for j in range(i + 1, k) if cvd_delta(hexes[i], hexes[j]) < CVD_MIN), None)
-        if rotate is None and ledger and ledger.default_palette({"headline_serif": True, "bg_hex": grounds[0],
-                                                                  "accent_hexes": hexes}):
+        if rotate is None and violet_guard:
+            rotate = next((i for i, value in enumerate(hexes) if default_violet(value)), None)
+        if rotate is None and ledger and any(ledger.default_palette({"headline_serif": True, "bg_hex": g,
+                                                                     "accent_hexes": hexes}) for g in grounds):
             # Same reference accent as prism_ledger.default_palette.
             rotate = min(range(k), key=lambda i: math.dist(ledger.oklab(hex_rgb(hexes[i])), ledger.oklab((217, 119, 87))))
         if rotate is None:
@@ -340,8 +454,8 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, digest, theme_name):
         focal_index = 0
         name, summary = "脆白正交", "打印与投影只用浅底：主色相转开 95° 后成正交对撞，颜色压深保证投影仍清楚。"
     grounds = [ground, surface]
-    paper = sid == "B"
-    roles = _roles([h0 + o for o in offsets], chromas, grounds, light, k, avoid_slop and light, paper)
+    paper = sid == "B" or (light and avoid_slop)  # every unbranded light ground, plus B's tinted paper always
+    roles = _roles([h0 + o for o in offsets], chromas, grounds, light, k, avoid_slop and light, paper, avoid_slop)
     if light:
         ink = oklch_hex(solve_lightness(h0, .02, grounds, INK_MIN, True, .4), .02, h0)
         muted = oklch_hex(solve_lightness(h0, .02, grounds, MUTED_MIN, True, .6), .02, h0)
@@ -361,6 +475,12 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, digest, theme_name):
     css = {"--p-ground": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
     css.update({f"--p-{x['role']}": x["hex"] for x in hues})
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
+    css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
+    css["--p-focal"] = hues[focal_index]["hex"]
+    if avoid_slop:
+        stray = [v for v in css.values() if default_violet(v)]
+        if stray:
+            raise ValueError(f"Generated colour {stray[0]} reads as default violet; pass a different --anchor or --intent.")
     scheme = {"id": sid, "recommended": sid == "A", "k": k, "harmony": harmony,
               "name_zh": f"{name} · {theme_name}", "summary_zh": summary, "ratio": RATIOS[k],
               "polarity": "light" if light else "dark", "ground": ground, "surface": surface, "ink": ink,
@@ -382,7 +502,8 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
     if k not in (2, 3, 4):
         raise ValueError("--k must be auto, 2, 3 or 4")
     theme, offset, digest = seed_hue(f"{text}|k={k}", axes)
-    if anchor:
+    branded = anchor is not None
+    if branded:
         if not re.fullmatch(r"#?[0-9A-Fa-f]{6}", anchor):
             raise ValueError("--anchor expects #RRGGBB")
         anchor = "#" + anchor.lstrip("#").upper()
@@ -398,58 +519,60 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
         h0, ledger_info = repel(h0, list(recent), digest, True)
     medium = axes.get("medium")
     plan = [("A", "counterpoint"), ("B", "wada-analogous-clash"), ("C", "stage-contrast")][:count]
-    theme_name = "品牌锚色" if anchor else theme["name_zh"]
-    schemes = [build_scheme(sid, harmony, h0, k, medium, not anchor, digest, theme_name) for sid, harmony in plan]
+    theme_name = "品牌锚色" if branded else theme["name_zh"]
+    schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, digest, theme_name) for sid, harmony in plan]
     return {"k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
             "brief_hint": {"palette_k": k}, "schemes": schemes}
 
 
 # ---------------------------------------------------------------- offline swatch
 def _chart(s):
+    """Bars, line and focal dot all paint through --p-* variables, so swapping the variables recolours the chart.
+    With four series every bar carries its own series marker (● ▲ ■ ◆) directly above it."""
     hues, k = s["hues"], s["k"]
     bars, w, base = [], 22, 132
     values = [(58, 74, 41, 66), (82, 47, 69, 35), (39, 90, 55, 77)]
     for g in range(3):
         for i, x in enumerate(hues):
-            height = values[g][i]
-            bars.append(f'<rect x="{18 + g * 118 + i * (w + 4)}" y="{base - height}" width="{w}" height="{height}" '
-                        f'rx="2" fill="{x["hex"]}"/>')
+            height, left, role = values[g][i], 18 + g * 118 + i * (w + 4), x["role"]
+            bars.append(f'<rect data-series="{role}" x="{left}" y="{base - height}" width="{w}" height="{height}" '
+                        f'rx="2" style="fill:var(--p-{role})"/>')
+            if k == 4:
+                bars.append(f'<text data-series="{role}" x="{left + w / 2:g}" y="{base - height - 4}" font-size="11" '
+                            f'text-anchor="middle" style="fill:var(--p-{role})">{s["markers"][i]}</text>')
     pts = " ".join(f"{30 + i * 74},{base - v}" for i, v in enumerate((96, 72, 104, 88, 118)))
-    marks = ""
-    if k == 4:
-        marks = "".join(f'<text x="{18 + i * 30}" y="16" font-size="13" fill="{x["hex"]}">{m}</text>'
-                        for i, (x, m) in enumerate(zip(hues, s["markers"])))
-    return (f'<svg viewBox="0 0 380 150" width="380" height="150" role="img" aria-label="多系列柱线预览">{marks}'
-            f'<line x1="10" y1="{base}" x2="370" y2="{base}" stroke="{s["hairline"]}"/>{"".join(bars)}'
-            f'<polyline points="{pts}" fill="none" stroke="{s["ink"]}" stroke-width="2"/>'
-            f'<circle cx="326" cy="{base - 118}" r="5" fill="{s["focal"]}" stroke="{s["surface"]}" stroke-width="2"/></svg>')
+    return (f'<svg viewBox="0 0 380 150" width="380" height="150" role="img" aria-label="多系列柱线预览">'
+            f'<line x1="10" y1="{base}" x2="370" y2="{base}" style="stroke:var(--p-line)"/>{"".join(bars)}'
+            f'<polyline points="{pts}" fill="none" stroke-width="2" style="stroke:var(--p-ink)"/>'
+            f'<circle class="focal" cx="326" cy="{base - 118}" r="5" stroke-width="2" '
+            f'style="fill:var(--p-focal);stroke:var(--p-surface)"/></svg>')
 
 
 def swatch_html(result, intent=""):
     panels = []
     for s in result["schemes"]:
         style = ";".join(f"{k}:{v}" for k, v in s["css_vars"].items())
-        ratio = "".join(f'<span style="flex:{x["share"]};background:{x["hex"]}"></span>' for x in s["hues"])
+        ratio = "".join(f'<span style="flex:{x["share"]};background:var(--p-{x["role"]})"></span>' for x in s["hues"])
         chips = "".join(
-            f'<li><i style="background:{x["hex"]}"></i><b>{s["markers"][i] + " " if s["k"] == 4 else ""}{x["role"]}</b>'
-            f'<code>{x["hex"]}</code><small>对底 {x["contrast_on_ground"]}:1</small></li>'
+            f'<li><i style="background:var(--p-{x["role"]})"></i><b>{s["markers"][i] + " " if s["k"] == 4 else ""}'
+            f'{x["role"]}</b><code>{x["hex"]}</code><small>对底 {x["contrast_on_ground"]}:1</small></li>'
             for i, x in enumerate(s["hues"]))
-        base = "".join(f'<li><i style="background:{s[key]};border:1px solid {s["hairline"]}"></i><b>{label}</b>'
-                       f'<code>{s[key]}</code></li>' for key, label in
-                       (("ground", "底"), ("surface", "卡片"), ("ink", "正文"), ("ink_muted", "注释")))
-        tags = "".join(f'<span class="tag" style="background:{x["tint"]}">{t}</span>'
-                       for x, t in zip(s["hues"], ("已核实", "待补证", "对照组", "备选")))
+        base = "".join(f'<li><i style="background:var({var});border:1px solid var(--p-line)"></i><b>{label}</b>'
+                       f'<code>{s[key]}</code></li>' for key, var, label in
+                       (("ground", "--p-ground", "底"), ("surface", "--p-surface", "卡片"), ("ink", "--p-ink", "正文"),
+                        ("ink_muted", "--p-muted", "注释")))
         focal = next(x for x in s["hues"] if x["hex"] == s["focal"])
-        badge = '<em class="rec">推荐</em>' if s["recommended"] else ""
+        pick = '<p class="pick">推荐先试这一套。</p>' if s["recommended"] else ""
         panels.append(f"""<section class="plan" style="{style}">
-<h2>方案 {s['id']} · {html.escape(s['name_zh'])}{badge}</h2>
+<h2>方案 {s['id']}：{html.escape(s['name_zh'])}</h2>{pick}
 <p class="sum">{html.escape(s['summary_zh'])}</p>
-<div class="ratio" title="面积比例 {s['ratio']}">{ratio}</div><p class="note">面积 {s['ratio']} · {s['k']} 色 · {s['harmony']}</p>
+<div class="ratio" title="面积比例 {s['ratio']}">{ratio}</div><p class="note">面积 {s['ratio']}，{s['k']} 色，{s['harmony']}</p>
 <ul class="chips">{chips}</ul><ul class="chips base">{base}</ul>
-<article class="card"><h3>季度结论：两条路径的差距在收窄</h3>
+<div class="sample"><h3>季度结论：两条路径的差距在收窄</h3>
 <p>正文用 ink 色排在卡片表面上，检查长段落是否舒适；颜色只负责区分对象，结论仍由文字和位置说清楚。</p>
-{_chart(s)}<div class="tags">{tags}<span class="tag" style="background:{focal['hex']};color:{focal['on_fill']}">焦点</span></div>
-<p class="muted">注释色示例：数据截至最近一期，未核实项单独列出。</p></article></section>""")
+{_chart(s)}<div class="tags"><span class="tag">已核实</span><span class="tag pending">待补证</span>
+<span class="tag focal" style="background:var(--p-focal);color:var(--p-{focal['role']}-fill-ink)">焦点</span></div>
+<p class="muted">注释色示例：数据截至最近一期，未核实项单独列出。</p></div></section>""")
     count = len(result["schemes"])
     letters = "/".join(s["id"] for s in result["schemes"])
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Prism 色系 {letters}</title>
@@ -460,16 +583,17 @@ header{{max-width:{count * 452 + 16}px;margin:0 auto;padding:28px 24px 8px}}head
 header p{{margin:4px 0 0;color:#4A4F59}}
 .row{{display:grid;grid-template-columns:repeat({count},436px);gap:16px;justify-content:center;padding:16px 24px 40px;overflow-x:auto}}
 .plan{{background:var(--p-ground);color:var(--p-ink);border:1px solid var(--p-line);border-radius:12px;padding:24px}}
-.plan h2{{margin:0;font-size:19px;display:flex;align-items:center;gap:8px}}
-.rec{{font-weight:600;font-size:12px;line-height:1;font-style:normal;background:var(--p-ink);color:var(--p-ground);padding:4px 8px;border-radius:99px}}
+.plan h2{{margin:0;font-size:19px}}.pick{{margin:4px 0 0;font-size:13px;font-weight:600}}
 .sum{{margin:8px 0 14px;color:var(--p-muted)}}.note{{margin:6px 0 12px;font-size:13px;color:var(--p-muted)}}
 .ratio{{display:flex;height:14px;border-radius:7px;overflow:hidden}}
 .chips{{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}}
 .chips li{{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}}.chips i{{width:22px;height:22px;border-radius:5px;flex:none}}
 .chips code{{font:12px ui-monospace,Menlo,Consolas,monospace}}.chips small{{color:var(--p-muted)}}
-.card{{background:var(--p-surface);border:1px solid var(--p-line);border-radius:10px;padding:18px;margin-top:6px}}
-.card h3{{margin:0 0 6px;font-size:17px}}.card p{{margin:0 0 10px}}.card svg{{display:block;max-width:100%;height:auto}}
-.tags{{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}}.tag{{font-size:12px;padding:3px 9px;border-radius:99px;color:var(--p-ink)}}
+.sample{{background:var(--p-surface);border-top:1px solid var(--p-line);margin-top:14px;padding:16px 16px 4px}}
+.sample h3{{margin:0 0 6px;font-size:17px}}.sample p{{margin:0 0 10px}}.sample svg{{display:block;max-width:100%;height:auto}}
+.tags{{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}}
+.tag{{font-size:12px;padding:2px 8px;border-radius:99px;color:var(--p-ink);border:1px solid var(--p-ink)}}
+.tag.pending{{border-style:dashed;color:var(--p-muted);border-color:var(--p-muted)}}.tag.focal{{border-color:transparent}}
 .muted{{color:var(--p-muted);font-size:13px}}
 </style></head><body><header><h1>选一套色系：回复 {letters}</h1>
 <p>{html.escape(intent) or "未提供主题"} · 每套都已过 WCAG 对比度、灰度阶与红绿色盲检查；页面只需替换 --p-* 变量即可切换。</p></header>
@@ -492,7 +616,7 @@ def add_parsers(subs):
 
 def command(args, brief, axes, recent):
     result = generate(args.intent, axes, brief, args.k, args.count, args.anchor, recent)
-    if args.swatch:
+    if args.swatch is not None:
         args.swatch.write_text(swatch_html(result, args.intent), encoding="utf-8")
         result["swatch"] = str(args.swatch.resolve())
     return result

@@ -33,9 +33,11 @@
     if (content) hidden.push(label(e));
   }
   // First-screen headings and lead copy must already be solid at rest; a partial fade washes out every capture.
-  for (const e of all('h1,h2,[role="heading"],main p')) {
+  // "First screen" is any overlap with the full viewport in both axes, so off-canvas carousel items are exempt.
+  for (const e of all('h1,h2,h3,[role="heading"],main p,article p,section p')) {
     const rect = e.getBoundingClientRect();
-    if (!(rect.bottom > 0 && rect.top < innerHeight * .85) || !e.textContent.trim() || intentionallyHidden(e)) continue;
+    const onScreen = rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
+    if (!onScreen || !e.textContent.trim() || intentionallyHidden(e)) continue;
     let opacity = 1;
     for (let p = e; p; p = p.parentElement) opacity *= Number(css(p).opacity);
     if (opacity < .85 && !hidden.includes(label(e))) hidden.push(label(e));

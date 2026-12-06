@@ -185,11 +185,25 @@ def read_brief(path):
             raise ValueError(f"--brief evidence.{feature} needs a nonempty source location or a boolean")
     if not isinstance(brief.get("unknowns", []), list):
         raise ValueError("--brief unknowns must be a list")
-    if "palette_k" in brief and brief["palette_k"] not in (2, 3, 4):
+    # Normalise the chosen palette to one `palette_k`; diagnose and palette consume only that value.
+    palette_k = brief.get("palette_k")
+    if "palette_k" in brief and (type(palette_k) is not int or palette_k not in (2, 3, 4)):
         raise ValueError("--brief palette_k must be 2, 3 or 4")
-    if "palette" in brief and not (isinstance(brief["palette"], dict) and isinstance(brief["palette"].get("hues", []), list)):
-        raise ValueError("--brief palette must be a scheme object from prism.py palette")
-    return {**brief, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
+    if "palette" in brief:
+        scheme = brief["palette"]
+        hues = scheme.get("hues") if isinstance(scheme, dict) else None
+        if not (isinstance(hues, list) and 2 <= len(hues) <= 4 and all(
+                isinstance(h, dict) and isinstance(h.get("hex"), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", h["hex"])
+                and isinstance(h.get("role"), str) and h["role"].strip() for h in hues)
+                and len({h["role"].strip() for h in hues}) == len(hues)):
+            raise ValueError("--brief palette must be a scheme object from prism.py palette: "
+                             "hues lists 2-4 distinct nonempty string roles, each with a #RRGGBB hex")
+        for name, value in (("palette.k", scheme.get("k", len(hues))), ("palette_k", brief.get("palette_k", len(hues)))):
+            if value != len(hues) or type(value) is not int:
+                raise ValueError(f"--brief {name}={value!r} disagrees with the {len(hues)} roles in palette.hues")
+        palette_k = len(hues)
+    normalised = {"palette_k": palette_k} if palette_k else {}
+    return {**brief, **normalised, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
 
 def rank_mechanisms(axes, intent=""):
     query = set(re.findall(r"\w+", intent.casefold()))
@@ -1186,9 +1200,9 @@ def signals(path, d, shares, report):
     for k, share in chroma.items():
         buckets[int(hsv[k][0] * 12) % 12] += share
     ground = next(iter(shares), None)  # area_stats orders shares by area
+    violet = companion("prism_color").default_violet  # the palette generator guards its output with the same predicate
     out = dict(ui_accent_share=t["ui_accent_share"], chromatic_hue_count=sum(v >= .002 for v in buckets.values()),
-               default_violet_share=round(sum(share for k, share in chroma.items()
-                                              if 235 <= hsv[k][0] * 360 <= 295 and hsv[k][1] >= .35 and hsv[k][2] >= .45), 6),
+               default_violet_share=round(sum(share for k, share in chroma.items() if violet(k)), 6),
                ground_luminance=round(luminance(ground), 4) if ground else None, pure_black_share=shares.get("#000000", 0),
                font_scale_ratio=t["font_scale_ratio"])
     if path.suffix.lower() == ".pptx":
@@ -1306,7 +1320,7 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                                   assets=manifest, viewports=viewports)
     measured = signals(path, raw, shares, report)
     # A declared 2-4 hue palette plus its positive/negative pair is not hue noise.
-    palette_k = (brief or {}).get("palette_k") or len(((brief or {}).get("palette") or {}).get("hues", []))
+    palette_k = (brief or {}).get("palette_k", 0)  # read_brief has already validated and reconciled palette.hues
     hits = []
     for fid, (metric, why, fix) in SAFETY_RULES.items():
         locations = raw.get(metric, [])
@@ -1348,6 +1362,24 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     findings = boundary_findings(checks, axes) + [f for f in hits if f["id"] not in waived_ids]
     return {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
             "findings": findings, "waived": waived, "omitted": []}
+
+def refuse_aliased_outputs(args):
+    """Before any read or write: no output file may resolve (relative path, symlink, hard link or a case-only
+    spelling difference, which aliases on case-insensitive APFS/NTFS) to another file arg. Case variants are refused on
+    every filesystem, even before either file exists, since the check cannot know where the files will be written."""
+    files = [(flag, getattr(args, attr, None)) for flag, attr in
+             (("path", "path"), ("--brief", "brief"), ("--facts", "facts"), ("--assets", "assets"),
+              ("--scores", "scores"), ("--swatch", "swatch"), ("--out", "out"))]
+    files = [(flag, Path(value)) for flag, value in files if value is not None]
+    outputs = {"--swatch", "--out"}
+    for i, (flag_a, a) in enumerate(files):
+        for flag_b, b in files[i + 1:]:
+            if not {flag_a, flag_b} & outputs:
+                continue
+            same = (str(a.resolve()).casefold() == str(b.resolve()).casefold()
+                    or (a.exists() and b.exists() and a.samefile(b)))
+            if same:
+                raise ValueError(f"{flag_a} and {flag_b} both point to {a.resolve()}; refusing to overwrite it")
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1393,6 +1425,7 @@ def main(argv=None):
     if args.action == "lookup" and not (args.surface or args.explain):
         parser.error("lookup requires --surface (or --explain RULE_ID)")
     try:
+        refuse_aliased_outputs(args)
         if args.action in ("lookup", "diagnose", "palette"):
             brief = read_brief(args.brief) if args.brief else None
             axes = {**(brief["axes"] if brief else {}), **parse_axes(args.axes or "")}

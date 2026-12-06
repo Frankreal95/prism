@@ -81,7 +81,7 @@ prism.py compare a.html b.html c.html                          # Track X 两两�
 
 - **双媒介原生**：PPT 用原生文本、表格、图表，每个 run 同时声明 Latin 与 East Asian 字体，讲稿放备注。HTML 用语义元素承载证据，控件须有真实输入输出。
 - **空间先于边框**：留白与字阶能分层就不加框，不套卡片；定制 `::selection`、`scrollbar-color`、`tabular-nums`。
-- **色角色绑定 `--p-*`**：HTML 颜色只引用选中方案的 `--p-ground/surface/ink/muted/line/c1…ck(-tint)`，正负语义色另设；不用数字上标充当状态签，转灰度后结构可读。
+- **色角色绑定 `--p-*`**：HTML 颜色只引用选中方案的 `--p-ground/surface/ink/muted/line/focal/c1…ck(-tint/-fill-ink)`，正负语义色另设；不用数字上标充当状态签，转灰度后结构可读。
 - **正文全链路**：`Read`/`Operate` 正文答全 5 问：结论 → 机制 → 证据 → 影响 → 边界与未知。术语首现附白话释义，不删深度。
 - **版面**：正文块禁 `min-height:100vh/900px`；`<figure>` 加 `break-inside:avoid`；首屏标题与正文禁从 `opacity<1` 渐入。
 - **三声部字体**：标题、正文、数据各列主字体 → 三平台 CJK 字体 → 通用族。
