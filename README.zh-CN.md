@@ -161,6 +161,7 @@ python3 skill/scripts/prism.py lookup      --explain focal-isolation            
 python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # 一次测量同时完成硬检查与场景诊断
 python3 skill/scripts/prism.py palette     --brief brief.json --swatch swatch.html [--k auto|2|3|4] [--anchor "#0F766E"]   # A/B/C 色系
+python3 skill/scripts/prism.py palette     --from deck.pptx --swatch swatch.html   # 成熟稿重制色系
 python3 skill/scripts/prism.py env                                         # 依赖、宿主、生图路由
 python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
 python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # 记录本地视觉指纹
@@ -185,7 +186,7 @@ PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `
 | `pref` | `list [--scope]`、`set KEY VALUE`、`unset KEY`、`add TEXT --scope S [--evidence]` | 设置存 `~/.prism/preferences.json`，带范围的偏好存 `~/.prism/preferences.jsonl`。 |
 | `ledger` | `add FILE.html [--project] [--mode]`、`list [--last 8]`、`check FILE.html [--last 3]` | 指纹（底色家族、调色板、标题字体、32×20 边缘骨架）存 `~/.prism/ledger.jsonl`。 |
 | `compare` | 两个或以上 `.html` | 两两给出 OKLab 色距与骨架相关系数，以及 `is_reskin` / `is_clone`。 |
-| `palette` | `--brief`、`--axes`、`--intent`、`--k auto\|2\|3\|4`、`--count 1–3`、`--anchor #HEX`、`--swatch FILE.html`、`--out` | A/B/C 方案：底色、卡片、正文、注释、细线、焦点色，每个色相的 hex/洗色/实底字色/对比度/OKLCH，`css_vars`，账本排斥说明与 `brief_hint.palette_k`。仅用标准库。 |
+| `palette` | `--brief`、`--axes`、`--intent`、`--k auto\|2\|3\|4`、`--count 1–3`、`--anchor #HEX`、`--from FILE.pptx\|.html`、`--swatch FILE.html`、`--out` | A/B/C 方案：底色、卡片、正文、注释、细线、焦点色，每个色相的 hex/洗色/实底字色/对比度/OKLCH，`css_vars`，账本排斥说明与 `brief_hint.palette_k`。`--from`（与 `--anchor` 互斥）提取原稿语义色、校准为珠宝色阶，另给 `source_palette` 与压舱/退避层，色卡并排对照原稿。仅用标准库；`--from` 读 `.pptx` 时需 python-pptx。 |
 
 本机状态存放在 `~/.prism/`（可用 `PRISM_HOME` 改到技能目录之外），不进仓库。
 

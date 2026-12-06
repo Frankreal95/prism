@@ -161,6 +161,7 @@ python3 skill/scripts/prism.py lookup      --explain focal-isolation            
 python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # hard checks and scenario findings in one pass
 python3 skill/scripts/prism.py palette     --brief brief.json --swatch swatch.html [--k auto|2|3|4] [--anchor "#0F766E"]   # A/B/C palettes
+python3 skill/scripts/prism.py palette     --from deck.pptx --swatch swatch.html   # remaster an existing deck/page
 python3 skill/scripts/prism.py env                                         # dependencies, host, image route
 python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
 python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # record a local fingerprint
@@ -185,7 +186,7 @@ PPTX and print-page inspection use local LibreOffice and Poppler (`soffice` and 
 | `pref` | `list [--scope]`, `set KEY VALUE`, `unset KEY`, `add TEXT --scope S [--evidence]` | Settings in `~/.prism/preferences.json`; scoped preferences in `~/.prism/preferences.jsonl`. |
 | `ledger` | `add FILE.html [--project] [--mode]`, `list [--last 8]`, `check FILE.html [--last 3]` | Fingerprints (ground family, palette, display font, 32×20 edge layout) in `~/.prism/ledger.jsonl`. |
 | `compare` | two or more `.html` files | Pairwise OKLab palette distance and layout correlation, with `is_reskin` / `is_clone`. |
-| `palette` | `--brief`, `--axes`, `--intent`, `--k auto\|2\|3\|4`, `--count 1–3`, `--anchor #HEX`, `--swatch FILE.html`, `--out` | Schemes A/B/C with ground, surface, ink, muted, hairline, focal, per-hue hex/tint/on-fill/contrast/OKLCH, `css_vars`, ledger repulsion notes and `brief_hint.palette_k`. Standard library only. |
+| `palette` | `--brief`, `--axes`, `--intent`, `--k auto\|2\|3\|4`, `--count 1–3`, `--anchor #HEX`, `--from FILE.pptx\|.html`, `--swatch FILE.html`, `--out` | Schemes A/B/C with ground, surface, ink, muted, hairline, focal, per-hue hex/tint/on-fill/contrast/OKLCH, `css_vars`, ledger repulsion notes and `brief_hint.palette_k`. `--from` (exclusive with `--anchor`) extracts the source's semantic hues, jewel-calibrates them and adds `source_palette` plus anchor/recessed layers; the swatch shows source vs A/B/C. Standard library only, except `--from` on `.pptx` (python-pptx). |
 
 Local state lives in `~/.prism/` (override with `PRISM_HOME`, outside the skill directory) and is never part of the repository.
 

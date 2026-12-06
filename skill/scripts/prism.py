@@ -1652,7 +1652,7 @@ def refuse_aliased_outputs(args):
     every filesystem, even before either file exists, since the check cannot know where the files will be written."""
     files = [(flag, getattr(args, attr, None)) for flag, attr in
              (("path", "path"), ("--brief", "brief"), ("--facts", "facts"), ("--assets", "assets"),
-              ("--scores", "scores"), ("--swatch", "swatch"), ("--out", "out"))]
+              ("--scores", "scores"), ("--from", "from_path"), ("--swatch", "swatch"), ("--out", "out"))]
     files = [(flag, Path(value)) for flag, value in files if value is not None]
     outputs = {"--swatch", "--out"}
     for i, (flag_a, a) in enumerate(files):

@@ -2,7 +2,7 @@
 
 `prism.py palette` seeds a hue from the material, repels recent ledger hues and returns
 three schemes (A light counterpoint, B tinted paper, C stage contrast) with paste-ready CSS variables.
-Standard library only.
+Standard library only; `--from` on a .pptx lazily imports python-pptx.
 """
 import colorsys
 import hashlib
@@ -382,7 +382,7 @@ def repel(h0, entries, digest, avoid_slop):
 
 
 # ---------------------------------------------------------------- scheme construction
-def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_guard):
+def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_guard, role_min=ROLE_MIN, fill_nudge=False):
     """Solve each role's lightness for contrast and grayscale order; rotate a hue until the roles are CVD-separable,
     clear of the warm-paper/terracotta default on every light ground, and (unbranded) not default violet as final hex."""
     hues = [unslop(h) if avoid_slop else h % 360 for h in hues]
@@ -392,7 +392,13 @@ def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_gua
         bound = .62 if light else .72
         roles = []
         for h, C in zip(hues, chromas):
-            L = solve_lightness(h, C, grounds, ROLE_MIN, light, bound)
+            L = solve_lightness(h, C, grounds, role_min, light, bound)
+            # Remaster: a mid-grey lightness where neither fill ink reaches 4.5:1 moves away from the ground, which
+            # only raises its ground contrast.
+            while fill_nudge and max(contrast(ink, oklch_hex(L, C, h)) for ink in FILL_INKS) < FILL_MIN:
+                L += -.005 if light else .005
+                if not 0 < L < 1:
+                    raise ValueError(f"No lightness at hue {h:.0f} keeps a fill ink at {FILL_MIN}:1")
             roles.append((L, C, h, oklch_hex(L, C, h)))
             bound = L - step if light else L + step
         hexes = [r[3] for r in roles]
@@ -521,8 +527,289 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
     plan = [("A", "counterpoint"), ("B", "wada-analogous-clash"), ("C", "stage-contrast")][:count]
     theme_name = "品牌锚色" if branded else theme["name_zh"]
     schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, digest, theme_name) for sid, harmony in plan]
-    return {"k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
+    return {"mode": "fresh", "k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
             "brief_hint": {"palette_k": k}, "schemes": schemes}
+
+
+# ---------------------------------------------------------------- remaster (--from)
+SOURCE_SUFFIXES = (".pptx", ".html", ".htm")
+NEUTRAL_C = .035
+CLUSTER_GAP = 28.0
+CSS_COLOR = re.compile(r"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Fa-f])|"
+                       r"\brgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", re.I)
+CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+GROUND_SELECTOR = re.compile(r"(?:^|[\s,>+~])(?:html|body|:root)(?![\w-])", re.I)
+
+
+def _source_path(path):
+    path = Path(path)
+    if not path.exists():
+        raise ValueError(f"--from file not found: {path}")
+    if path.suffix.lower() not in SOURCE_SUFFIXES:
+        raise ValueError(f"--from expects .pptx, .html or .htm, got {path.suffix or 'no suffix'!r}")
+    return path
+
+
+def _neutral(value):
+    return hex_oklch(value)[1] < NEUTRAL_C
+
+
+def _css_colors(text):
+    """Every #RRGGBB, #RGB and rgb(r,g,b) token in a CSS fragment, as #RRGGBB."""
+    out = []
+    for m in CSS_COLOR.finditer(text):
+        if m.group(1):
+            digits = m.group(1) if len(m.group(1)) == 6 else "".join(c * 2 for c in m.group(1))
+            out.append("#" + digits.upper())
+        else:
+            rgb = [int(m.group(i)) for i in (2, 3, 4)]
+            if max(rgb) <= 255:
+                out.append("#" + "".join(f"{c:02X}" for c in rgb))
+    return out
+
+
+def _html_samples(text):
+    """(hex, weight, is_background, is_root) for every colour in <style> declarations and style="..." attributes."""
+    samples = []
+
+    def declarations(body, root):
+        for decl in body.split(";"):
+            prop, _, value = decl.partition(":")
+            is_bg = prop.strip().lower() in ("background", "background-color")
+            samples.extend((value_hex, 1.0, is_bg, root) for value_hex in _css_colors(value))
+    for block in re.findall(r"<style\b[^>]*>(.*?)</style>", text, re.I | re.S):
+        block = re.sub(r"/\*.*?\*/", "", block, flags=re.S)
+        for selector, body in CSS_RULE.findall(block):
+            declarations(body, bool(GROUND_SELECTOR.search(selector.strip())))
+    for tag, double, single in re.findall(r"""<([a-zA-Z][\w-]*)\b[^>]*?\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""", text):
+        declarations(re.sub(r"/\*.*?\*/", "", html.unescape(double or single), flags=re.S), tag.lower() in ("html", "body"))
+    return samples
+
+
+def _pptx_samples(path):
+    """(hex, weight) chromatic candidates and a {hex: weight} tally of neutral slide grounds."""
+    from pptx import Presentation
+    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    deck = Presentation(str(path))
+    sw, sh = deck.slide_width, deck.slide_height
+    samples, grounds = [], {}
+
+    def rgb_of(fill):
+        if fill.type == MSO_FILL.SOLID and fill.fore_color.type == MSO_COLOR_TYPE.RGB:
+            return "#" + str(fill.fore_color.rgb).upper()
+        return None
+
+    def runs(frame):
+        for para in frame.paragraphs:
+            for run in para.runs:
+                if run.font.color.type == MSO_COLOR_TYPE.RGB:
+                    samples.append(("#" + str(run.font.color.rgb).upper(), .02))
+
+    def hidden(shape):
+        props = shape._element.xpath("./*[1]/p:cNvPr")
+        return bool(props) and props[0].get("hidden") in ("1", "true")
+
+    def walk(shapes):
+        for shape in shapes:
+            if hidden(shape) or shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                continue
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                walk(shape.shapes)
+                continue
+            w, h = shape.width or 0, shape.height or 0
+            if shape.has_table:
+                table = shape.table
+                for r, row in enumerate(table.rows):
+                    for c, cell in enumerate(row.cells):
+                        share = table.columns[c].width * row.height / (sw * sh)
+                        value = rgb_of(cell.fill)
+                        if value:
+                            samples.append((value, max(.05, share)))
+                        runs(cell.text_frame)
+                continue
+            if hasattr(shape, "fill"):
+                value = rgb_of(shape.fill)
+                full = w >= sw * .95 and h >= sh * .95
+                if value and full and _neutral(value):
+                    grounds[value] = grounds.get(value, 0) + 1
+                elif value and not (h < sh * .025 and w >= sw * .8):
+                    samples.append((value, max(.05, (w / sw) * (h / sh))))
+            if hasattr(shape, "line") and shape.line.fill.type == MSO_FILL.SOLID \
+                    and shape.line.color.type == MSO_COLOR_TYPE.RGB:
+                samples.append(("#" + str(shape.line.color.rgb).upper(), .02))
+            if shape.has_text_frame:
+                runs(shape.text_frame)
+    for slide in deck.slides:
+        if not slide.follow_master_background:
+            value = rgb_of(slide.background.fill)
+            if value and _neutral(value):
+                grounds[value] = grounds.get(value, 0) + 1
+            elif value:
+                samples.append((value, 1.0))
+        walk(slide.shapes)
+    return samples, grounds
+
+
+def extract_source_palette(path):
+    """Semantic hues of an existing deck or page: chromatic colours (OKLCH C >= .035) clustered by hue within 28°,
+    ranked by area-weighted use, top 1-4, plus the neutral ground they sit on."""
+    path = _source_path(path)
+    if path.suffix.lower() == ".pptx":
+        samples, grounds = _pptx_samples(path)
+    else:
+        found = _html_samples(path.read_text(encoding="utf-8", errors="replace"))
+        samples = [(value, weight) for value, weight, _, _ in found]
+        grounds = {}
+        for value, weight, is_bg, root in found:
+            if is_bg and _neutral(value):
+                grounds[value] = grounds.get(value, 0) + weight + (100 if root else 0)
+    ground = max(grounds, key=grounds.get) if grounds else "#FFFFFF"
+    weights = {}
+    for value, weight in samples:
+        if not _neutral(value):
+            weights[value] = weights.get(value, 0) + weight
+    clusters = []
+    for value, weight in sorted(weights.items(), key=lambda kv: (-kv[1], kv[0])):
+        h = hex_oklch(value)[2]
+        home = next((c for c in clusters if hue_gap(c["h"], h) <= CLUSTER_GAP), None)
+        if home:
+            home["weight"] += weight
+        else:
+            clusters.append({"rep": value, "h": h, "weight": weight})
+    total = sum(c["weight"] for c in clusters)
+    extracted = []
+    for c in sorted(clusters, key=lambda c: -c["weight"])[:4]:
+        L, C, h = hex_oklch(c["rep"])
+        extracted.append({"hex": c["rep"], "oklch": [round(L, 3), round(C, 3), round(h, 1)],
+                          "weight_share": round(c["weight"] / total, 3)})
+    return {"file": path.name, "ground": ground, "extracted": extracted}
+
+
+def refine_remaster_hue(h):
+    """Jewel calibration: acidic lemon yellow (88-118°) folds into amber-gold 72-82°, pastel grass green (136-164°)
+    shifts +16° into teal-emerald 156-176°. Every other hue, including a deck's own violet, is kept."""
+    h %= 360.0
+    if 88.0 <= h <= 118.0:
+        return 72.0 + (h - 88.0) / 30.0 * 10.0
+    if 136.0 <= h <= 164.0:
+        return min(176.0, max(156.0, h + 16.0))
+    return h
+
+
+def _synthesize(hues, k):
+    """Fill up to k hues around the primary: +168° first, then +85° / +255°, skipping any within 28° of a taken hue."""
+    hues = list(hues)
+    for offset in (168, 85, 255, 40, 125, 210, 300):
+        if len(hues) >= k:
+            break
+        h = (hues[0] + offset) % 360
+        if all(hue_gap(h, x) > CLUSTER_GAP for x in hues):
+            hues.append(h)
+    if len(hues) < k:
+        raise ValueError(f"Could not synthesize {k} separable hues from {hues}")
+    return hues
+
+
+REMASTER = {
+    "A": {"harmony": "remaster-architectural", "name_zh": "推荐 · 暖石深墨高管风", "chroma": .145,
+          "summary_zh": "暖石灰底托白卡片，深墨压舱条稳住页眉，原稿语义色校准为珠宝色阶；保留原稿每种颜色的含义，只提升质感与对比。",
+          "fixed": {"ground": "#F4F5F0", "surface": "#FFFFFF", "anchor_dark": "#0F172A", "anchor_ink": "#FFFFFF",
+                    "recessed": "#EEF1F4", "recessed_line": "#94A3B8", "recessed_ink": "#475569"}},
+    "B": {"harmony": "remaster-mineral", "name_zh": "清冷矿石研报风", "chroma": .108,
+          "summary_zh": "主色相微染的冷灰纸底，同色相深矿石压舱，语义色降饱和；适合长篇研报与数据密集页。"},
+    "C": {"harmony": "remaster-obsidian", "name_zh": "暗场路演旗舰风", "chroma": .145,
+          "summary_zh": "黑曜石深底与浮起卡面，语义色提亮成发光色；适合屏幕路演与大屏现场，不适合打印。",
+          "fixed": {"ground": "#0B1220", "surface": "#131C2E", "anchor_dark": "#060A12", "anchor_ink": "#F8FAFC",
+                    "recessed": "#182338", "recessed_line": "#334155", "recessed_ink": "#CBD5E1"}},
+    "C-print": {"harmony": "remaster-print", "name_zh": "脆白高反差打印风", "chroma": .145,
+                "summary_zh": "纯白纸面，语义色压深到 5.5:1 以上，深墨页眉与浅灰退避槽保证黑白打印仍分得清层级。",
+                "fixed": {"ground": "#FFFFFF", "surface": "#F8FAFC", "anchor_dark": "#0F172A", "anchor_ink": "#FFFFFF",
+                          "recessed": "#F1F5F9", "recessed_line": "#64748B", "recessed_ink": "#334155"}},
+}
+
+
+def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
+    key = "C-print" if sid == "C" and medium == "print" else sid
+    spec = REMASTER[key]
+    light = key != "C"
+    if key == "B":
+        recessed = oklch_hex(.942, .010, h_primary)
+        layers = {"ground": oklch_hex(.968, .008, h_primary), "surface": "#FFFFFF",
+                  "anchor_dark": oklch_hex(.22, .024, h_primary), "anchor_ink": "#FFFFFF", "recessed": recessed,
+                  "recessed_line": oklch_hex(.70, .018, h_primary),
+                  "recessed_ink": oklch_hex(solve_lightness(h_primary, .02, [recessed], 4.8, True, .45), .02, h_primary)}
+    else:
+        layers = dict(spec["fixed"])
+    ground, surface = layers["ground"], layers["surface"]
+    grounds = [ground, surface]
+    role_min = 5.5 if key == "C-print" else ROLE_MIN
+    roles = _roles(list(base_hues), [spec["chroma"]] * k, grounds, light, k, False, False, False,
+                   role_min=role_min, fill_nudge=True)
+    h_ink = hex_oklch(layers["anchor_dark"])[2] if key != "B" else h_primary
+    if light:
+        ink = oklch_hex(solve_lightness(h_ink, .02, grounds, INK_MIN, True, .4), .02, h_ink)
+        muted = oklch_hex(solve_lightness(h_ink, .02, grounds, MUTED_MIN, True, .6), .02, h_ink)
+        hairline = oklch_hex(hex_oklch(ground)[0] - .1, .012, h_ink)
+    else:
+        ink = oklch_hex(solve_lightness(h_ink, .012, grounds, INK_MIN, False, .9), .012, h_ink)
+        muted = oklch_hex(solve_lightness(h_ink, .014, grounds, MUTED_MIN, False, .7), .014, h_ink)
+        hairline = oklch_hex(hex_oklch(ground)[0] + .12, .02, h_ink)
+    hues = []
+    for i, (L, C, h, value) in enumerate(roles):
+        lab_L, lab_C, lab_h = hex_oklch(value)
+        hues.append({"role": f"c{i + 1}", "share": SHARES[k][i], "hex": value, "tint": _tint(h, ink, ground, light),
+                     "on_fill": _on_fill(value), "contrast_on_ground": round(contrast(value, ground), 2),
+                     "contrast_on_surface": round(contrast(value, surface), 2),
+                     "oklch": [round(lab_L, 3), round(lab_C, 3), round(lab_h, 1)]})
+    css = {"--p-ground": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
+    css.update({f"--p-{x['role']}": x["hex"] for x in hues})
+    css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
+    css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
+    css["--p-focal"] = hues[0]["hex"]
+    css.update({f"--p-{name.replace('_', '-')}": layers[name] for name in
+                ("anchor_dark", "anchor_ink", "recessed", "recessed_line", "recessed_ink")})
+    scheme = {"id": sid, "recommended": sid == "A", "k": k, "harmony": spec["harmony"], "name_zh": spec["name_zh"],
+              "summary_zh": spec["summary_zh"], "ratio": RATIOS[k], "polarity": "light" if light else "dark",
+              "ground": ground, "surface": surface, "ink": ink, "ink_muted": muted, "hairline": hairline,
+              "focal": hues[0]["hex"], "hues": hues, **{name: layers[name] for name in
+              ("anchor_dark", "anchor_ink", "recessed", "recessed_line", "recessed_ink")}, "css_vars": css}
+    if k == 4:
+        scheme["markers"] = MARKERS
+    return scheme
+
+
+def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, intent=""):
+    """Remaster an existing deck or page: keep its semantic hues (jewel-calibrated), rebuild the ground, surface,
+    anchor and recessed layers as three architectural schemes. No violet or ledger repulsion: the hues are the user's."""
+    axes = dict(axes or {})
+    if not 1 <= count <= 3:
+        raise ValueError("--count must be 1, 2 or 3 (schemes A, B, C)")
+    if k not in ("auto", 2, 3, 4, "2", "3", "4"):
+        raise ValueError("--k must be auto, 2, 3 or 4")
+    source = extract_source_palette(from_path)
+    extracted, name = source["extracted"], source["file"]
+    if k == "auto":
+        k = min(4, max(2, len(extracted)))
+        basis = f"{len(extracted)} chromatic hue cluster(s) extracted from {name}"
+    else:
+        k = int(k)
+        basis = f"set by --k (remastered from {name})"
+    hues = [refine_remaster_hue(e["oklch"][2]) for e in extracted[:k]]
+    if not hues:
+        theme, offset, _ = seed_hue(f"{_text_of(intent, brief)}|k={k}", axes)
+        hues = [unslop(theme["hue"] + offset)]
+        basis += f"; no chromatic source hues found, so hues were synthesized from the {theme['id']} seed"
+    if len(hues) < k:
+        made = k - len(hues)
+        hues = _synthesize(hues, k)
+        basis += f"; {made} hue(s) synthesized harmonically from the primary (+168°, +85°, +255°)"
+    h_primary = hues[0]
+    medium = axes.get("medium")
+    schemes = [build_remaster_scheme(sid, hues, k, medium, h_primary) for sid in ("A", "B", "C")[:count]]
+    return {"mode": "remaster", "source_palette": source, "k": k, "k_basis": basis, "h0": round(h_primary, 1),
+            "medium": medium, "brief_hint": {"palette_k": k}, "schemes": schemes}
 
 
 # ---------------------------------------------------------------- offline swatch
@@ -548,7 +835,28 @@ def _chart(s):
             f'style="fill:var(--p-focal);stroke:var(--p-surface)"/></svg>')
 
 
+def _source_block(source):
+    chips = "".join(f'<li><i style="background:{e["hex"]}"></i><code>{e["hex"]}</code>'
+                    f'<small>占比 {round(e["weight_share"] * 100)}%</small></li>' for e in source["extracted"])
+    chips = chips or "<li><small>原稿没有彩色，色相按主题合成</small></li>"
+    return (f'<section class="source"><h2>原稿提取色（Source Baseline）</h2>'
+            f'<p>{html.escape(source["file"])}：下列语义色已校准为珠宝色阶，A/B/C 保留其含义，只重建底、卡面、压舱与退避层。</p>'
+            f'<ul class="chips srcchips"><li><i style="background:{source["ground"]};border:1px solid #8A8F99"></i><b>原底</b>'
+            f'<code>{source["ground"]}</code></li>{chips}</ul></section>')
+
+
+REMASTER_CSS = """.source{{max-width:{width}px;margin:8px auto 0;padding:16px 24px;background:#F6F7F8;border:1px solid #B8BCC4;border-radius:12px}}
+.source h2{{margin:0 0 4px;font-size:17px}}.source p{{margin:0 0 10px;color:#4A4F59}}.srcchips{{display:flex;flex-wrap:wrap;gap:8px 28px}}
+.arch{{background:var(--p-ground);margin:4px 0 12px}}
+.anchor{{margin:0;padding:8px 14px;background:var(--p-anchor-dark);color:var(--p-anchor-ink);font-weight:600;border-radius:7px 7px 0 0}}
+.float{{background:var(--p-surface);padding:10px 14px;border-bottom:2px solid var(--p-line)}}.float p{{margin:0}}
+.badge{{font-size:12px;padding:2px 8px;border-radius:99px;font-weight:600}}
+.slot{{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--p-recessed);color:var(--p-recessed-ink);border:1px dashed var(--p-recessed-line)}}
+"""
+
+
 def swatch_html(result, intent=""):
+    remaster = result.get("mode") == "remaster"
     panels = []
     for s in result["schemes"]:
         style = ";".join(f"{k}:{v}" for k, v in s["css_vars"].items())
@@ -563,11 +871,21 @@ def swatch_html(result, intent=""):
                         ("ink_muted", "--p-muted", "注释")))
         focal = next(x for x in s["hues"] if x["hex"] == s["focal"])
         pick = '<p class="pick">推荐先试这一套。</p>' if s["recommended"] else ""
+        arch = ""
+        if remaster:
+            base += "".join(f'<li><i style="background:var({var});border:1px solid var(--p-line)"></i><b>{label}</b>'
+                            f'<code>{s[key]}</code></li>' for key, var, label in
+                            (("anchor_dark", "--p-anchor-dark", "压舱色"), ("recessed", "--p-recessed", "退避槽")))
+            badges = "".join(f'<span class="badge" style="background:var(--p-{x["role"]});'
+                             f'color:var(--p-{x["role"]}-fill-ink)">{x["role"]}</span>' for x in s["hues"][:2])
+            arch = (f'<div class="arch"><p class="anchor">压舱页眉：本页结论</p>'
+                    f'<div class="float"><p>浮起卡面承载正文与数据</p><div class="tags">{badges}'
+                    f'<span class="slot">退避槽：待补数据</span></div></div></div>')
         panels.append(f"""<section class="plan" style="{style}">
 <h2>方案 {s['id']}：{html.escape(s['name_zh'])}</h2>{pick}
 <p class="sum">{html.escape(s['summary_zh'])}</p>
 <div class="ratio" title="面积比例 {s['ratio']}">{ratio}</div><p class="note">面积 {s['ratio']}，{s['k']} 色，{s['harmony']}</p>
-<ul class="chips">{chips}</ul><ul class="chips base">{base}</ul>
+<ul class="chips">{chips}</ul><ul class="chips base">{base}</ul>{arch}
 <div class="sample"><h3>季度结论：两条路径的差距在收窄</h3>
 <p>正文用 ink 色排在卡片表面上，检查长段落是否舒适；颜色只负责区分对象，结论仍由文字和位置说清楚。</p>
 {_chart(s)}<div class="tags"><span class="tag">已核实</span><span class="tag pending">待补证</span>
@@ -575,6 +893,8 @@ def swatch_html(result, intent=""):
 <p class="muted">注释色示例：数据截至最近一期，未核实项单独列出。</p></div></section>""")
     count = len(result["schemes"])
     letters = "/".join(s["id"] for s in result["schemes"])
+    extra = REMASTER_CSS.format(width=count * 452 - 16) if remaster else ""
+    source = _source_block(result["source_palette"]) if remaster else ""
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Prism 色系 {letters}</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#E7E8EA;color:#15171C;
@@ -595,9 +915,9 @@ header p{{margin:4px 0 0;color:#4A4F59}}
 .tag{{font-size:12px;padding:2px 8px;border-radius:99px;color:var(--p-ink);border:1px solid var(--p-ink)}}
 .tag.pending{{border-style:dashed;color:var(--p-muted);border-color:var(--p-muted)}}.tag.focal{{border-color:transparent}}
 .muted{{color:var(--p-muted);font-size:13px}}
-</style></head><body><header><h1>选一套色系：回复 {letters}</h1>
+{extra}</style></head><body><header><h1>选一套色系：回复 {letters}</h1>
 <p>{html.escape(intent) or "未提供主题"} · 每套都已过 WCAG 对比度、灰度阶与红绿色盲检查；页面只需替换 --p-* 变量即可切换。</p></header>
-<div class="row">{"".join(panels)}</div></body></html>
+{source}<div class="row">{"".join(panels)}</div></body></html>
 """
 
 
@@ -610,13 +930,22 @@ def add_parsers(subs):
     p.add_argument("--k", default="auto", choices=("auto", "2", "3", "4"))
     p.add_argument("--count", type=int, default=3, help="schemes to return: 1-3 (A, B, C)")
     p.add_argument("--anchor", metavar="#HEX", help="brand colour whose OKLCH hue seeds every scheme")
+    p.add_argument("--from", dest="from_path", type=Path, metavar="FILE",
+                   help="existing .pptx or .html whose semantic hues are extracted and remastered into A/B/C architectural schemes")
     p.add_argument("--swatch", type=Path, metavar="FILE.html", help="write an offline side-by-side preview")
     p.add_argument("--out", type=Path)
 
 
 def command(args, brief, axes, recent):
-    result = generate(args.intent, axes, brief, args.k, args.count, args.anchor, recent)
+    if args.from_path is not None:
+        if args.anchor is not None:
+            raise ValueError("--from and --anchor are exclusive: --from keeps the source deck's own hues")
+        result = generate_remaster(args.from_path, axes=axes, brief=brief, k=args.k, count=args.count, intent=args.intent)
+        title = args.intent or result["source_palette"]["file"]
+    else:
+        result = generate(args.intent, axes, brief, args.k, args.count, args.anchor, recent)
+        title = args.intent
     if args.swatch is not None:
-        args.swatch.write_text(swatch_html(result, args.intent), encoding="utf-8")
+        args.swatch.write_text(swatch_html(result, title), encoding="utf-8")
         result["swatch"] = str(args.swatch.resolve())
     return result

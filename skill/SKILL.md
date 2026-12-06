@@ -1,9 +1,9 @@
 ---
 name: prism
-description: "棱镜设计引擎（Prism）v4.3。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML，生成多色系，检查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
+description: "棱镜设计引擎（Prism）v4.4。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML，生成多色系，检查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
 ---
 
-# Prism（棱镜）v4.3 · Amplifier, Never a Cage
+# Prism（棱镜）v4.4 · Amplifier, Never a Cage
 
 八项硬边界见 Node 4。其余取舍依次服从用户要求、品牌、读者任务与交付媒介。可融合、重构或推翻任何透镜，须写理由。
 
@@ -25,6 +25,7 @@ description: "棱镜设计引擎（Prism）v4.3。从原材料和读者任务推
 prism.py env                           # 依赖、宿主、生图路由与水印提示
 prism.py pref set image_provider host  # host | local-image | licensed | unset
 prism.py palette --brief brief.json [--k auto|2|3|4] [--anchor "#HEX"] --swatch swatch.html  # A/B/C 色系
+prism.py palette --from src.pptx --swatch swatch.html  # Track E
 ```
 
 `image_route` 按偏好、`local-image`、宿主生图、授权真图选源；`watermark_caution` 非空查水印。
@@ -32,8 +33,8 @@ prism.py palette --brief brief.json [--k auto|2|3|4] [--anchor "#HEX"] --swatch 
 ## Node 1 · 盘点 → 双通道 Reframe → 色系 → 一次选择
 
 1. **盘点原件**：定位条款、表格行列、图与出处，保留单位、分母、时间截点、冲突版本和例外。`extract-ir <input> --out ir.json` 抓含数字的行，其余条款从原件补。
-2. **双通道 Reframe**：需求含糊或缺读者动作才重写。内部专业 brief 列读者动作、机制、证据、轴。对用户用白话，隐去轴名、术语与工具名。
-3. **动态多色系**：`palette --swatch` 按主题、读者、轴与账本出 A（浅底互补对撞，推荐）/ B（有色纸底+宝石色）/ C（深墨舞台；print/projector 改脆白）三套，`k`=2（70:30）/3（60:25:15）/4（等分+● ▲ ■ ◆）。对比度、灰度阶、红绿色盲已求解；品牌色用 `--anchor`。选中方案或 `palette_k` 写进 brief。
+2. **双通道 Reframe**：含糊或缺读者动作才重写。内部专业 brief 列读者动作、机制、证据、轴。对用户用白话，隐去轴名、术语与工具名。
+3. **动态多色系**：`palette --swatch` 按主题、读者、轴与账本出 A（浅底互补对撞，推荐）/ B（有色纸底+宝石色）/ C（深墨舞台；print/projector 改脆白）三套，`k`=2（70:30）/3（60:25:15）/4（等分+● ▲ ■ ◆）。对比度、灰度阶、红绿色盲已求解；品牌色用 `--anchor`。0→1 用 `--intent`；Track E 成熟稿用 `--from <pptx|html>` 保语义色重制。选中方案或 `palette_k` 写进 brief。
 4. 0→1、无品牌/锚色/参考图、未说“直接做/你定”、宿主能等回复，全中才发一张白话卡：2–3 个方向 × A/B/C 色卡，标 `[推荐: 1A]`，回编号或“直接做”即开工。否则免问按推荐做。缺的事实列未知，不编造。
 5. **开头 4 行设计契约**：① 主角与读者动作；② 表面模式与视觉方向；③ 色系方案+字体声部；④ 事实来源与未知项。“高级”须落成可见决定。
 6. **表面模式校准审美野心**：
@@ -102,7 +103,7 @@ prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
 
 **AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距大写眉标｜`R-template-punct` 中点串、尾箭头、装饰圆点｜`R-accent-word` 标题单词换色/斜体｜`R-nonseq-num` 非步骤 01/02/03｜`R-nested-card` 卡套卡、同款卡 ≥6 或正圆角混用超过 3 档｜`R-crowded-head` 标题贴上一区块｜`R-mono-costume` 非代码用等宽｜`R-claude-default` 无品牌落入暖纸+衬线+陶土｜`R-sibling-clone` 与账本近 3 条色骨皆同。
 
-**诊断**：`D-motion`、`D-cjk-fonts` 为 major。HTML 的 minor 含 `D-scroll-clip`（面板下方有内容却缺渐隐）、`D-chrome-chroma`（顶部 160px 内超过 3 组高彩度控件色）、`D-copy-hygiene`（同一文本节点数字重复，或标题锁定单一地区后出现异地币种）。`--locale-currency` 自定义地区和币种。`--query` 接在路径已有查询之后。brief 带 `palette_k` 时 `D-hue-noise` 阈值为 `max(3, k+2)`。
+**诊断**：`D-motion`、`D-cjk-fonts` 为 major。HTML 的 minor 含 `D-scroll-clip`（面板下方有内容却缺渐隐）、`D-chrome-chroma`（顶部 160px 内超过 3 组高彩度控件色）、`D-copy-hygiene`（同一文本节点数字重复，或标题锁定单一地区后出现异地币种）。brief 带 `palette_k` 时 `D-hue-noise` 阈值为 `max(3, k+2)`。
 
 - `--waive ID:理由` 可重复。`R-*` 理由须 ≥24 字符、含实词、不同规则不复用；`B-*` 一律拒绝。
 - 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"`；支持 `value`/`text`/`must_include`（可含 `{"regex":"…"}`）。static/print/projector 的控件记为不适用。
@@ -128,5 +129,5 @@ prism.py inspect --scores inspect_out/scores.json
 
 1. 首行给可打开的结果（路径或预览链接）和一句核心变化；不贴流水账，安检与盲审一行带过。
 2. **How it went / 未知与边界**：2–4 行如实说明做到什么、哪些未核实或取默认、可能错在哪；未解项列待办。
-3. 末尾最多 3 条“接下来可以做”，第 1 条标 `[推荐]`，写清所得与代价，如 `1. [推荐] 出 1200×630 传播图，约 1 轮`。回编号或动词即进 Track S。
+3. 末尾最多 3 条“接下来可以做”，第 1 条标 `[推荐]`，写清所得与代价。回编号或动词即进 Track S。
 4. 交付 HTML 后 `ledger add`。用户明确说出稳定偏好才 `pref add "原话" --scope <范围>`。
