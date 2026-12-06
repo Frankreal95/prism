@@ -178,6 +178,13 @@
   .cli code { font: 600 15px/1.4 var(--mono); color: var(--ink); }
   .cli p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 
+  /* what's new */
+  .charter ul { margin: 14px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+  .charter li { padding: 8px 0; border-top: 1px solid var(--hairline); }
+  .charter li code, .charter p code { font-family: var(--mono); font-size: 13px; color: var(--ink); white-space: nowrap; }
+  .charter li b { color: var(--ink); font-weight: 600; }
+  .deltas span.unit { font: 500 12px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
   footer { border-top: 1px solid var(--hairline); padding: 36px 0 56px; font-size: 13px; color: var(--muted); }
   footer .wrap { display: flex; justify-content: space-between; }
 </style>
@@ -188,6 +195,7 @@
   <div class="wrap">
     <div class="brand">Prism <span>· design reasoning engine for agents</span></div>
     <nav class="links" aria-label="Sections">
+      <a href="#new">New in v4.4</a>
       <a href="#why">Why</a>
       <a href="#cases">Before / After</a>
       <a href="#who">Who it's for</a>
@@ -200,7 +208,7 @@
 <main>
 <section class="hero">
   <div class="wrap">
-    <div class="label">Open source · MIT · Claude Code · Codex · Antigravity · Cursor</div>
+    <div class="label">v4.4 · 294 tests passing · Open source · MIT · Claude Code · Codex · Antigravity · Cursor</div>
     <h1>Stop Handcuffing Frontier Models with <em>Rigid Templates</em></h1>
     <p class="lede">Prism hands your agent <b>design physics, benchmark lenses and a hard verification gate</b> — not a mold — so it ships executive-grade native PPTX and live HTML that pass contrast, layout and interaction checks.</p>
 
@@ -212,11 +220,11 @@
 
     <div class="kpis">
       <div class="kpi">
-        <div class="num">&lt; 2 KiB <small>vs 246 KB</small></div>
+        <div class="num">&lt; 2 KiB <small>vs 288 KB</small></div>
         <p>A causal <code>lookup</code> includes the winning mechanism IDs in fewer than 2048 UTF-8 bytes.</p>
       </div>
       <div class="kpi">
-        <div class="num">1.08 <small>ms</small></div>
+        <div class="num">1.09 <small>ms</small></div>
         <p>Median cold lookup, catalog parse included (n=25). Warm calls: 0.02 ms.</p>
       </div>
       <div class="kpi">
@@ -227,6 +235,53 @@
         <div class="num">100%</div>
         <p>Native editable PPTX (0 full-slide rasters) and live HTML (0 dead control groups).</p>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="new">
+  <div class="wrap">
+    <div class="head">
+      <div class="label">00 · New in v4.4</div>
+      <div>
+        <h2>Fresh palettes or a faithful remaster, both checked.</h2>
+        <p>v4.4 adds a second color mode for mature sources and a triage step that decides whether to elevate a deck in place or rebuild it. v4.2–v4.3 extended the audit to scrolled and layered states.</p>
+      </div>
+    </div>
+    <div class="charter">
+      <div>
+        <div class="label">Dual-Mode OKLCH Color Engine</div>
+        <h3>Two modes, one set of guarantees</h3>
+        <ul>
+          <li><b>Fresh</b> · <code>palette --intent</code> seeds hues from the topic and reader for 0→1 work.</li>
+          <li><b>Remaster</b> · <code>palette --from deck.pptx|page.html</code> extracts the source's semantic hues and calibrates them into WCAG-verified jewel tones.</li>
+          <li>4-layer system: <code>ground</code> / <code>surface</code> / <code>anchor-dark</code> / <code>recessed</code>.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="label">Track E · Architectural Remaster</div>
+        <h3>Elevate in place, or rebuild</h3>
+        <ul>
+          <li><code>baseline_triage</code> returns <code>elevate_in_place</code> (≥ 18 native shapes per slide, no rasters, nothing out of bounds) or <code>rebuild</code>.</li>
+          <li><b>Preserve</b> spatial topology, swimlane flow, density and semantic hue meaning.</li>
+          <li><b>Elevate</b> canvas hierarchy, header navigation, jewel palette, micro-charts and component finish.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="label">Physics &amp; multi-state audit</div>
+        <h3>Checks that scroll and stack</h3>
+        <ul>
+          <li><code>B-geometry</code> inside scroll-clipped bounds; <code>B-sticky-seam</code> at mid-scroll.</li>
+          <li><code>D-scroll-clip</code>, <code>D-chrome-chroma</code>, <code>D-copy-hygiene</code>.</li>
+          <li>PPTX <code>B-contrast</code> follows Z-order; <code>D-carditis</code> counts card-sized containers only.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="deltas">
+      <div><span class="unit">pytest</span><b class="good">294 passed</b></div>
+      <div><span class="unit">Skill corpus</span><b>288,306 bytes</b></div>
+      <div><span class="unit">Hard boundaries</span><b>8 · non-waivable</b></div>
+      <div><span class="unit">Remaster layers</span><b>4 · architectural</b></div>
     </div>
   </div>
 </section>
@@ -400,7 +455,7 @@
         <dl>
           <dt>Prompt</dt><dd class="prompt">Before you hand off, run prism verify on the output with facts.json and fix every failed boundary check.</dd>
           <dt>Breaks without</dt><dd>Whole style guides stuffed into context; reviewers grading "looks fine" with no exit code.</dd>
-          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KiB vs 246 KB</b>; <b>1.09 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
+          <dt>Measured gain</dt><dd class="gain">Lookup context <b>&lt; 2 KiB vs 288 KB</b>; <b>1.09 ms</b> cold; <code>verify</code> exits 1 on any failure.</dd>
         </dl>
       </div>
       <div class="persona">
@@ -473,7 +528,7 @@
       <div><code>deconstruct</code><p>Measure fills, font colors, whitespace and type sizes of an existing deck or page.</p></div>
       <div><code>diagnose</code><p>Run hard checks and scenario diagnostics together. Supply <code>--assets</code> to check credits and image-overlay contrast. Use <code>verify</code> for hard checks alone. Both exit 1 on a hard failure.</p></div>
       <div><code>inspect</code><p>Render the numbered local contact sheet. Validate five scores and coordinate-level observations with <code>--scores</code>.</p></div>
-      <div><code>palette</code><p>Generate 3 dynamic OKLCH multi-hue schemes (2–4 hues, WCAG ≥ 4.5:1, CVD-safe) from intent or <code>--anchor</code>, or remastered from an existing deck via <code>--from</code>, plus an offline <code>--swatch</code> selector.</p></div>
+      <div><code>palette</code><p>Dual-mode OKLCH engine: 3 multi-hue schemes (2–4 hues, WCAG ≥ 4.5:1, CVD-safe) from <code>--intent</code> or <code>--anchor</code>, or a 4-layer remaster of an existing deck or page via <code>--from</code>, plus an offline <code>--swatch</code> selector.</p></div>
       <div><code>ledger / compare</code><p>Record design fingerprints and block consecutive clones or colour-only reskins via OKLab palette distance and edge-map correlation.</p></div>
       <div><code>env / pref</code><p>Probe local Playwright, LibreOffice and image routes in &lt; 1s; store explicit scoped user preferences across sessions.</p></div>
     </div>
@@ -483,7 +538,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Prism · MIT License</span>
+    <span>Prism v4.4 · MIT License</span>
     <span>This page was verified with <code>prism.py verify docs/index.html</code></span>
   </div>
 </footer>
