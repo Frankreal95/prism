@@ -587,13 +587,21 @@ def deck(path, visible_only=False, asset_scan=False):
                         asset_text.append(entry)
                 box = [round(x/width*canvas.width), round(y/height*canvas.height),
                        round((x+w)/width*canvas.width)-1, round((y+h)/height*canvas.height)-1]
+                text_bg = fill or bg
+                if shape.has_text_frame and fill is None and box[2] >= box[0] and box[3] >= box[1]:
+                    # A transparent text box reads against whatever is already painted beneath it (Z-order).
+                    under = canvas.crop((max(0, box[0]), max(0, box[1]), min(canvas.width, box[2]+1), min(canvas.height, box[3]+1)))
+                    if under.width > 0 and under.height > 0:
+                        text_bg = "#" + bytes(max(under.getcolors(under.width*under.height))[1]).hex().upper()
                 if box[2] >= box[0] and box[3] >= box[1]:
                     ImageDraw.Draw(occupied).rectangle(box, fill=1)
                     if fill or picture:
                         ImageDraw.Draw(canvas).rectangle(box, fill=fill or bg)
                 if fill:
                     fills[fill] += 1
-                borders += int(bool(props.xpath("./p:spPr/a:ln[not(a:noFill)]")))
+                # Only card-sized bordered containers count; lines, connectors, arrows and small badges do not.
+                borders += int(bool(props.xpath("./p:spPr/a:ln[not(a:noFill)]")) and not props.tag.endswith("cxnSp")
+                               and shape.shape_type not in (ST.LINE, ST.FREEFORM) and w >= width*0.13 and h >= height*0.12)
                 if picture:
                     counts["images"] += 1
                     if (x <= tol and y <= tol and x+w >= width-tol and y+h >= height-tol
@@ -602,7 +610,7 @@ def deck(path, visible_only=False, asset_scan=False):
                         geometry.append([label, "full_slide_raster"])
                 elif shape.has_table or shape.has_chart or shape.has_text_frame or shape.shape_type in (ST.LINE, ST.FREEFORM):
                     counts["native_shapes"] += int(not (shape.has_table or shape.has_chart))
-                frames = [(shape.text_frame, fill or bg)] if shape.has_text_frame else []
+                frames = [(shape.text_frame, text_bg)] if shape.has_text_frame else []
                 if shape.has_table:
                     tables.append([[c.text for c in row.cells] for row in shape.table.rows])
                     if on_slide:
@@ -1398,11 +1406,7 @@ def signals(path, d, shares, report):
             sig = lambda s: s and (s["shape_count"], s["native_charts"], s["native_tables"], s["media_images"])
             run = run + 1 if prev and sig(prev) == sig(cur) else 1
             best = max(best, run)
-        from lxml import etree
-        ns = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main",
-              "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-        boxed = "//p:sp[p:spPr/a:prstGeom[@prst='rect' or @prst='roundRect']][p:spPr/a:ln[not(a:noFill)]]"
-        out.update(boxed_per_view=round(sum(len(etree.fromstring(x).xpath(boxed, namespaces=ns)) for x in slide_xml) / views, 3),
+        out.update(boxed_per_view=round(d["telemetry"]["bordered_container_count"] / views, 3),
                    shadow_count=sum(x.count(b"outerShdw") for x in slide_xml),
                    gradient_count=sum(len(re.findall(rb"<(?:\w+:)?gradFill[ >]", x)) for x in slide_xml),
                    legend_charts=sum(bool(re.search(rb"<(?:\w+:)?legend[ >]", x)) and len(re.findall(rb"<(?:\w+:)?ser>", x)) <= 5
@@ -1626,8 +1630,21 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     waived_ids = {w["id"] for w in waived}
     checks = report["boundary_checks"]
     findings = boundary_findings(checks, axes) + [f for f in hits if f["id"] not in waived_ids]
-    return {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
-            "findings": findings, "waived": waived, "omitted": []}
+    result = {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
+              "findings": findings, "waived": waived, "omitted": []}
+    if path.suffix.lower() == ".pptx":
+        avg = sum(s["native_shapes"] for s in raw["slides"]) / len(raw["slides"]) if raw["slides"] else 0.0
+        oob = sum(1 for item in raw["geometry"] if len(item) >= 2 and item[1] == "out_of_bounds")
+        metrics = f"avg native_shapes={avg:.1f}, full_slide_rasters={raw['full_slide_rasters']}, out_of_bounds={oob}"
+        if avg >= 18 and raw["full_slide_rasters"] == 0 and oob == 0:
+            result["baseline_triage"] = {"recommended_track": "elevate_in_place", "reason": (
+                f"{metrics}: the source already encodes a dense native spatial topology; preserve its layout, "
+                "semantic colors and information density in place instead of rebuilding.")}
+        else:
+            result["baseline_triage"] = {"recommended_track": "rebuild", "reason": (
+                f"{metrics}: the source lacks a rich, clean native structure (needs avg native_shapes >= 18, "
+                "no full-slide rasters, no out-of-bounds shapes); rebuild the layout.")}
+    return result
 
 def refuse_aliased_outputs(args):
     """Before any read or write: no output file may resolve (relative path, symlink, hard link or a case-only

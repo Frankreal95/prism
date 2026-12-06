@@ -382,6 +382,6 @@ def test_skill_size_and_track_r_instructions():
     skill = ROOT / "skill/SKILL.md"
     assert skill.stat().st_size <= 12288
     content = skill.read_text(encoding="utf-8")
-    assert all(s in content for s in ("v4.2", "--query", "--locale-currency", "B-sticky-seam",
+    assert all(s in content for s in ("--query", "--locale-currency", "B-sticky-seam",
                                       "D-scroll-clip", "D-chrome-chroma", "D-copy-hygiene"))
     assert "首屏" in content and "中段" in content and "截图" in content

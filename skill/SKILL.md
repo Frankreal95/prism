@@ -1,22 +1,23 @@
 ---
 name: prism
-description: "棱镜设计引擎（Prism）v4.2。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML，生成多色系，检查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
+description: "棱镜设计引擎（Prism）v4.3。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML，生成多色系，检查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
 ---
 
-# Prism（棱镜）v4.2 · Amplifier, Never a Cage
+# Prism（棱镜）v4.3 · Amplifier, Never a Cage
 
-八项硬边界见 Node 4。其余取舍依次服从用户要求、品牌、读者任务与交付媒介。可融合、重构或推翻任何透镜，写明理由即可。
+八项硬边界见 Node 4。其余取舍依次服从用户要求、品牌、读者任务与交付媒介。可融合、重构或推翻任何透镜，须写理由。
 
-`prism.py` 指 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=本技能目录），输出 JSON，依赖缺什么看 `env`。状态存 `~/.prism/`（`PRISM_HOME` 可改）。
+`prism.py` 指 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=本技能目录），输出 JSON。状态存 `~/.prism/`（`PRISM_HOME` 可改）。
 
 ## Node 0 · 分诊与能力探测
 
 | 轨道 | 触发 | 做法 |
 |---|---|---|
-| **S 外科微调** | 点名局部或精修动词 | 跳过开题与 `lookup`，保住原设计系统，只复验受影响区 |
+| **S 外科微调** | 点名局部或精修动词 | 跳过开题与 `lookup`，保原设计系统，只复验受影响区 |
 | **M 标准构建** | 默认 | Node 1→6 全链路 |
-| **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做全 |
-| **R 只读审片** | 体检、评审 | 跑 `diagnose` 后，同一查询状态的滚动 HTML 必须实看首屏和中段两张视口截图，核对吸顶栏、文字和面板下沿，再做 `inspect`。长页中段取文档高度的 40%，最多滚到底。单屏注明无滚动范围 |
+| **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做 |
+| **R 只读审片** | 体检、评审 | 跑 `diagnose` 后，同一查询状态的滚动 HTML 必须实看首屏、中段两张视口截图，核对吸顶栏、文字和面板下沿，再做 `inspect`。长页中段取文档高度 40%，最多滚到底；单屏注明无滚动范围 |
+| **E 原位升维 (Elevate In-Place)** | 升级已有结构化 PPTX/HTML：`baseline_triage.recommended_track == "elevate_in_place"`，或原版已含空间流、泳道、语义色 | ① Render-First：先把原页渲染成 PNG 实看再规划；② 锁定空间拓扑、语义色角色与信息密度；③ 原位改 `Presentation(src.pptx)` 或 DOM，禁从空白 deck 重建 |
 
 精修动词：`bolder`（放大反差）、`quieter`（收敛装饰）、`distill`（减字删容器）、`recast`（换主角形态或叙事）、`recolor <A|B|C>`（只换 `--p-*` 切色系，零重建）、`adapt <pptx|html|print|social>`。
 
@@ -26,14 +27,14 @@ prism.py pref set image_provider host  # host | local-image | licensed | unset
 prism.py palette --brief brief.json [--k auto|2|3|4] [--anchor "#HEX"] --swatch swatch.html  # A/B/C 色系
 ```
 
-`image_route` 依次按偏好、`local-image`、宿主生图、授权真图选源；`watermark_caution` 非空时查水印。
+`image_route` 按偏好、`local-image`、宿主生图、授权真图选源；`watermark_caution` 非空查水印。
 
 ## Node 1 · 盘点 → 双通道 Reframe → 色系 → 一次选择
 
-1. **盘点原件**：定位条款、表格行列、图与出处，保留单位、分母、时间截点、冲突版本和例外。`extract-ir <input> --out ir.json` 抓含数字的行，非数字条款从原件补。
+1. **盘点原件**：定位条款、表格行列、图与出处，保留单位、分母、时间截点、冲突版本和例外。`extract-ir <input> --out ir.json` 抓含数字的行，其余条款从原件补。
 2. **门控双通道 Reframe（内专外白）**：需求含糊或缺读者动作时才重写，清楚则跳过；对内写专业 brief（读者动作、机制、证据、轴），对用户只说人话，不出现轴名、术语与工具名。
 3. **动态多色系**：`palette --swatch` 按主题、读者、轴与账本出 A（浅底互补对撞，推荐）/ B（有色纸底+宝石色）/ C（深墨舞台；print/projector 改脆白）三套，`k`=2（70:30）/3（60:25:15）/4（等分+● ▲ ■ ◆）。对比度、灰度阶、红绿色盲已求解；品牌色用 `--anchor`。选中方案或 `palette_k` 写进 brief。
-4. **客观 4 条件分流**：① 0→1 新作；② 无品牌、锚色或参考图；③ 用户没说“直接做/你定”；④ 宿主能等回复。全中 → 只发 1 张零黑话卡：2–3 个方向 × A/B/C 色卡，标 `[推荐: 1A]`，回编号或“直接做”即开工；否则 0 提问按推荐做。缺的事实列未知项，绝不编造。
+4. **客观 4 条件分流**：① 0→1 新作；② 无品牌、锚色或参考图；③ 用户没说“直接做/你定”；④ 宿主能等回复。全中 → 只发 1 张零黑话卡：2–3 个方向 × A/B/C 色卡，标 `[推荐: 1A]`，回编号或“直接做”即开工；否则 0 提问按推荐做。缺的事实列未知项，不编造。
 5. **开头 4 行设计契约**：① 主角与读者动作；② 表面模式与视觉方向；③ 色系方案+字体声部；④ 事实来源与未知项。“高级”须落成可见决定。
 6. **表面模式校准审美野心**：
 
@@ -48,7 +49,7 @@ prism.py palette --brief brief.json [--k auto|2|3|4] [--anchor "#HEX"] --swatch 
 
 ## Node 2 · 原创骨架 → 可选因果检索 → 防撞脸
 
-先用材料和读者动作定顺序、同屏依据与状态变化，再按需检索，**可以零透镜**。定量结论有证据才进标题。
+先用材料和读者动作定顺序、同屏依据与状态变化，再按需检索，**可零透镜**。定量结论有证据才进标题。
 
 ```json
 {"reader":{"action":"决定能否动用资金","success":"指出缺的数字","decision_basis":"两期余额与第七条"},
@@ -65,10 +66,10 @@ prism.py lookup --surface html --axes "task=decide,medium=projector" [--flags no
 prism.py lookup --explain <id>     # 机制、R1–R6、D-*、R-*、hard:<check>、透镜卡、brand:<name>
 ```
 
-- 输出 <2048 B：≤3 条机制、0–2 张透镜、品牌摘要、`resolved` 裁定（`winner`/`both`/`ask`），省掉的列 `omitted`。
+- 输出 <2048 B：≤3 条机制、0–2 张透镜、品牌摘要、`resolved`（`winner`/`both`/`ask`），余列 `omitted`。
 - `evidence` 键对应卡片 `applicable_when`，前提全获支持才入选；`--flags` 排除始终生效。
 - 内置品牌 `editorial-research`、`obsidian-precision`、`keynote-signal`，自定义放 `brands/*.yaml`。
-- 账本近 3 条同底色家族时附 `avoid_recent`；用户指定风格优先。
+- 账本近 3 条同底色家族附 `avoid_recent`；用户指定风格优先。
 
 ```bash
 prism.py ledger add out.html [--project P] [--mode Persuade]   # 交付后记录指纹；另有 list / check
@@ -85,9 +86,9 @@ prism.py compare a.html b.html c.html                          # Track X 两两�
 - **正文全链路**：`Read`/`Operate` 正文答全 5 问：结论 → 机制 → 证据 → 影响 → 边界与未知。术语首现附白话释义，不删深度。
 - **版面**：正文块禁 `min-height:100vh/900px`；`<figure>` 加 `break-inside:avoid`；首屏标题与正文禁从 `opacity<1` 渐入。
 - **三声部字体**：标题、正文、数据各列主字体 → 三平台 CJK 字体 → 通用族。
-- **动效**：动画只放 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 [cards/motion.css](cards/motion.css)。
+- **动效**：动画只放 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 `cards/motion.css`。
 - **按证据选图**：人物、物件、现场用授权真图并署名；数量、时间、因果用原生图表/SVG；氛围按 `image_route` 生成并注“示意”，禁真人肖像、占位框。
-- **放手做**：`diagnose` 连报 2 轮同类结构问题或宿主看不到图时，改逐屏截图核对。
+- **放手做**：`diagnose` 连报 2 轮同类结构问题或宿主看不到图，改逐屏截图核对。
 
 ## Node 4 · 统一机械安检 `diagnose`
 
@@ -106,7 +107,7 @@ prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
 - `--waive ID:理由` 可重复。`R-*` 理由须 ≥24 字符、含实词、不同规则不复用；`B-*` 一律拒绝。
 - 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"`；支持 `value`/`text`/`must_include`（可含 `{"regex":"…"}`）。static/print/projector 的控件记为不适用。
 - 素材清单：`{"assets":[{"id":"p1","kind":"licensed","role":"evidence","license":"CC BY 4.0","credit":"摄影者"}]}`，生成图写 `"kind":"generated","role":"concept","caption":"示意"`；`id` 对应 HTML id/`data-asset` 或 PPTX 形状名。
-- 修后重跑；硬失败清零、major 已修或豁免才交付，三轮未解的 major 列待办。
+- 修后重跑，硬失败清零、major 已修或豁免才交付，三轮未解 major 列待办。
 
 ## Node 5 · 独立盲审 `inspect`
 
@@ -115,7 +116,7 @@ prism.py inspect out.html --brief brief.json --out-dir inspect_out
 prism.py inspect --scores inspect_out/scores.json
 ```
 
-接触表顶部 480px 缩略图，下方逐页 A–H×1–6 网格（HTML 每 900px 一页，打印按 PDF 分页，PPTX 经 LibreOffice）；`page_facts` 给空白率与字数。离线渲染。
+接触表顶部 480px 缩略图，下方逐页 A–H×1–6 网格（HTML 每 900px 一页，打印按 PDF 分页，PPTX 经 LibreOffice）；`page_facts` 给空白率与字数。
 
 审阅：缩略图 3 秒写主角与矛盾 → 换牌测试（换无关行业骨架仍成立则 `brand_swap_passed=false`）→ 五维 `hook/narrative/typography/contrast/finish` 各 0–10 分，附页、格、观察与改法。`narrative` 按 5 环读者测试，有释义的术语不扣分；大片空白与切断的 `<figure>` 记入 `finish`。
 
@@ -125,7 +126,7 @@ prism.py inspect --scores inspect_out/scores.json
 
 ## Node 6 · 结果先行交付 + 反应闭环
 
-1. 首行给可打开的结果（路径或预览链接）和一句核心变化；不贴工具流水账，安检与盲审一行带过。
-2. **How it went / 未知与边界**：2–4 行如实说明做到了什么、哪些未核实或取默认、哪里可能出错；未解项列待办。
-3. 末尾最多 3 条“接下来可以做”，第 1 条标 `[推荐]`，写清所得与代价，如 `1. [推荐] 出 1200×630 传播图，约 1 轮`、`2. recolor B / recolor C`、`3. bolder / distill / adapt pptx`。回编号或动词即进 Track S。
+1. 首行给可打开的结果（路径或预览链接）和一句核心变化；不贴流水账，安检与盲审一行带过。
+2. **How it went / 未知与边界**：2–4 行如实说明做到什么、哪些未核实或取默认、可能错在哪；未解项列待办。
+3. 末尾最多 3 条“接下来可以做”，第 1 条标 `[推荐]`，写清所得与代价，如 `1. [推荐] 出 1200×630 传播图，约 1 轮`。回编号或动词即进 Track S。
 4. 交付 HTML 后 `ledger add`。用户明确说出稳定偏好才 `pref add "原话" --scope <范围>`。

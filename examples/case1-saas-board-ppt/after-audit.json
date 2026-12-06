@@ -32,7 +32,7 @@
     },
     "ui_accent_share": 0.0229,
     "neutral_share": 0.9771,
-    "bordered_container_count": 11,
+    "bordered_container_count": 0,
     "font_scale_ratio": 16.8,
     "word_count": 351,
     "brand": "keynote-signal",
