@@ -214,10 +214,16 @@
     });
     if (labels.length >= 3) hit('R-mono-costume', labels.map(label).join(', '));
   }
-  const motion = new Set(), fonts = new Map(), resets = new Set();
+  const motion = new Set(), transitionAll = new Set(), fonts = new Map(), resets = new Set();
   const globalResets = [];
   const animating = style => style && (style.animationName.split(",").some(name => name.trim() && name.trim() !== "none") ||
     /var\(/.test(style.animation));
+  const hasTransitionAll = style => {
+    if (!style || !style.transitionProperty) return false;
+    const props = style.transitionProperty.split(",").map(s => s.trim().toLowerCase());
+    const durs = (style.transitionDuration || "").split(",").map(s => parseFloat(s) || 0);
+    return Boolean(durs.length) && props.some((p, i) => p === "all" && durs[i % durs.length] > 0);
+  };
   function optIn(query) {
     return query && query.split(",").every(branch =>
       (/\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)/i.test(branch) && !/\b(?:not|or)\b/i.test(branch)) ||
@@ -235,13 +241,16 @@
       const query = rule instanceof CSSMediaRule ? rule.conditionText : "";
       const guard = guarded || optIn(query);
       const reduce = inReset || reduced(query);
-      if (rule.selectorText && !guard) {
-        if (animating(rule.style)) motion.add(rule.selectorText);
-        if (reduce && stopped(rule.style)) {
-          const sels = rule.selectorText.split(",").map(s=>s.trim());
-          sels.forEach(s=>resets.add(s));
-          if (["animation-name","animation-duration","animation-play-state"].some(p=>rule.style.getPropertyPriority(p)==="important"))
-            globalResets.push(...sels);
+      if (rule.selectorText) {
+        if (hasTransitionAll(rule.style)) transitionAll.add(rule.selectorText);
+        if (!guard) {
+          if (animating(rule.style)) motion.add(rule.selectorText);
+          if (reduce && stopped(rule.style)) {
+            const sels = rule.selectorText.split(",").map(s=>s.trim());
+            sels.forEach(s=>resets.add(s));
+            if (["animation-name","animation-duration","animation-play-state"].some(p=>rule.style.getPropertyPriority(p)==="important"))
+              globalResets.push(...sels);
+          }
         }
       }
       if (rule.cssRules) rules(rule.cssRules, guard, reduce);
@@ -260,8 +269,11 @@
     rules(list, guard || optIn(s.media.mediaText), reset || reduced(s.media.mediaText));
   }
   [...document.styleSheets, ...document.adoptedStyleSheets].forEach(s => sheet(s));
-  for (const e of document.querySelectorAll("[style]"))
-    if (animating(e.style)) motion.add(e.id ? "#" + CSS.escape(e.id) : e.localName + "[style]");
+  for (const e of document.querySelectorAll("[style]")) {
+    const tag = e.id ? "#" + CSS.escape(e.id) : e.localName + "[style]";
+    if (animating(e.style)) motion.add(tag);
+    if (hasTransitionAll(e.style)) transitionAll.add(tag);
+  }
 
   // A reduced-motion override is effective only if it actually wins the cascade.
   const unguarded = [...motion].filter(selector => {
@@ -273,6 +285,29 @@
     if (!nodes.length) return !resets.has(selector) && !globalResets.includes("*" + pseudo);
     return [...nodes].some(e=>{const s=getComputedStyle(e,pseudo || null);return animating(s) && !stopped(s);});
   });
+
+  // D-font-fallback: stack-aware font loading check (full non-generic prefix + document.fonts errors).
+  const GENERIC_FONTS = new Set([
+    "sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui",
+    "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong"
+  ]);
+  const fontFallback = [], seenFallback = new Set(), checkedFamilies = new Set();
+  if (document.fonts) {
+    for (const f of document.fonts) {
+      if (f.status === "error") {
+        const msg = "error:" + f.family;
+        if (!seenFallback.has(msg)) { seenFallback.add(msg); fontFallback.push(msg); }
+      }
+    }
+  }
+  const probeCanvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(600, 80) : document.createElement("canvas");
+  const probeCtx = probeCanvas.getContext("2d");
+  const PROBE_TEXT = "mmmmlli Ag01 永国";
+  const measureStack = stack => { probeCtx.font = "40px " + stack; return probeCtx.measureText(PROBE_TEXT).width; };
+  const baseMono = probeCtx ? measureStack("monospace") : 0;
+  const baseSerif = probeCtx ? measureStack("serif") : 0;
+  const canProbeFonts = Boolean(probeCtx && Math.abs(baseMono - baseSerif) > 0.5);
+
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let node, hasCJK = /^(zh|ja|ko)\b/i.test(document.documentElement.lang);
   while (node = walker.nextNode()) {
@@ -287,6 +322,66 @@
     const family = getComputedStyle(e).fontFamily;
     const key = role + "/" + family;
     if (!fonts.has(key)) fonts.set(key, {role, family, sample:text.slice(0,48)});
+    if (canProbeFonts && !checkedFamilies.has(family)) {
+      checkedFamilies.add(family);
+      const nonGeneric = family.split(",").map(s => s.trim()).filter(Boolean)
+        .filter(p => !GENERIC_FONTS.has(p.replace(/^["']|["']$/g, "").toLowerCase()));
+      if (nonGeneric.length) {
+        const prefix = nonGeneric.join(", ");
+        const wMono = measureStack(prefix + ", monospace");
+        const wSerif = measureStack(prefix + ", serif");
+        if (Math.abs(wMono - baseMono) < 0.05 && Math.abs(wSerif - baseSerif) < 0.05) {
+          const msg = "fallback:" + prefix;
+          if (!seenFallback.has(msg)) { seenFallback.add(msg); fontFallback.push(msg); }
+        }
+      }
+    }
   }
-  return {hidden, occlusions, paintSamples, reflex, motion:unguarded, voices:hasCJK ? [...fonts.values()] : []};
+
+  // D-placeholder-box: empty low-chroma grey boxes in media slots; exempt border-style:dashed and aria-hidden="true".
+  const placeholderBoxes = [];
+  const MEDIA_HINT = /\b(?:photo|image|img|hero|device|screen|cover|placeholder|mockup|media|thumbnail|avatar|banner|figure)\b/i;
+  const parseRgba = color => {
+    const m = color && color.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/i);
+    if (!m) return null;
+    const a = m[4] === undefined ? 1 : (m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+    return {r: +m[1], g: +m[2], b: +m[3], a};
+  };
+  for (const e of elements) {
+    if (e.matches("img,svg,video,canvas,picture,iframe,input,textarea,select,button,hr,br,script,style,template")) continue;
+    if (e.getAttribute("aria-hidden") === "true" || e.closest('[aria-hidden="true"]')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 100 || r.height < 80 || (e.textContent || "").trim()) continue;
+    if (e.querySelector("img,svg,video,canvas,picture,iframe")) continue;
+    const s = css(e);
+    if (s.backgroundImage !== "none") continue;
+    if ([s.borderTopStyle, s.borderRightStyle, s.borderBottomStyle, s.borderLeftStyle].includes("dashed")) continue;
+    const bg = parseRgba(s.backgroundColor);
+    if (!bg || bg.a <= 0.05) continue;
+    const mx = Math.max(bg.r, bg.g, bg.b), mn = Math.min(bg.r, bg.g, bg.b);
+    if (mx - mn >= 14 || mn > 250) continue;
+    const hintText = [e.id, typeof e.className === "string" ? e.className : "",
+      e.getAttribute("aria-label") || "", e.getAttribute("data-asset") || "",
+      e.getAttribute("data-role") || "", e.getAttribute("data-testid") || ""].join(" ").replace(/[_-]+/g, " ");
+    if (e.getAttribute("role") === "img" || MEDIA_HINT.test(hintText)) {
+      placeholderBoxes.push(label(e) + " (" + Math.round(r.width) + "x" + Math.round(r.height) + ")");
+    }
+  }
+
+  // D-overlay-overscroll: scrollable modals, drawers and overlays missing overscroll-behavior: contain.
+  const overlayOverscroll = [];
+  for (const e of all('dialog, [role="dialog"], [role="alertdialog"], aside, .drawer, .modal, [data-overlay]').filter(visible)) {
+    const s = css(e);
+    const scrollY = ["auto", "scroll"].includes(s.overflowY) && e.scrollHeight > e.clientHeight + 4;
+    const scrollX = ["auto", "scroll"].includes(s.overflowX) && e.scrollWidth > e.clientWidth + 4;
+    if (!scrollY && !scrollX) continue;
+    const badY = scrollY && !["contain", "none"].includes(s.overscrollBehaviorY);
+    const badX = scrollX && !["contain", "none"].includes(s.overscrollBehaviorX);
+    if (badY || badX) overlayOverscroll.push(label(e));
+  }
+
+  return {
+    hidden, occlusions, paintSamples, reflex, motion:unguarded, voices:hasCJK ? [...fonts.values()] : [],
+    fontFallback, placeholderBoxes, transitionAll:[...transitionAll], overlayOverscroll
+  };
 }

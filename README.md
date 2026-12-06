@@ -8,9 +8,9 @@ Design physics, benchmark lenses and a hard verification gate for agent-built PP
 [![License: MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-171717.svg)](pyproject.toml)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20·%20Codex%20·%20Antigravity%20·%20Cursor-171717.svg)](skill/SKILL.md)
-[![Tests: 294 passing](https://img.shields.io/badge/tests-294%20passing-171717.svg)](tests)
+[![Tests: 336 passing](https://img.shields.io/badge/tests-336%20passing-171717.svg)](tests)
 
-**v4.4** · **English** · [简体中文](README.zh-CN.md) · [Interactive before/after showcase](docs/index.html)
+**v4.5** · **English** · [简体中文](README.zh-CN.md) · [Interactive before/after showcase](docs/index.html)
 
 </div>
 
@@ -18,9 +18,9 @@ Design physics, benchmark lenses and a hard verification gate for agent-built PP
   <img src="docs/assets/hero-compare.png" alt="Left: purple-gradient AI landing page. Right: the same facts rebuilt by Prism as an obsidian decision memo." width="100%">
 </p>
 
-| `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` | `294` |
+| `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` | `336` |
 |:---:|:---:|:---:|:---:|:---:|
-| context per lookup, instead of loading the ~288 KB skill corpus | median cold lookup (n=25); 0.02 ms warm | hard-boundary pass rate across the 3 example cases (0/3 → 3/3) | native editable PPTX (0 full-slide rasters) and live HTML (0 dead controls) | regression tests passing (`pytest`, v4.4) |
+| context per lookup, instead of loading the ~335 KB skill corpus | median cold lookup (n=25); 0.02 ms warm | hard-boundary pass rate across the 3 example cases (0/3 → 3/3) | native editable PPTX (0 full-slide rasters) and live HTML (0 dead controls) | regression tests passing (`pytest`, v4.5) |
 
 ## Why templates fail frontier models
 
@@ -30,12 +30,18 @@ A template is a mold: fixed class names, locked layouts, someone else's taste. I
 - **Material-First + Audience-First.** Read the source and the commission. Write a second-pass prompt that names the reader's action, the evidence they need together and what success looks like. Draft from that prompt. An optional `lookup --brief` returns only lenses whose prerequisites the material supports, including an empty list.
 - **Hard integrity boundary vs non-blocking telemetry mirror.** `verify` blocks on what is objectively wrong — missing facts, contrast below 4.5:1, overflow, overlapping or occluded text, rasterised slides, buttons that do nothing, off-centre or overflowing layouts across three viewports, content hidden until JavaScript runs or first-screen text faded below 0.85 opacity — and exits 1. Everything taste-related (color shares, accent budget, type scale, container count) comes back as telemetry for the model to judge against its own screenshots.
 
-## Dual-Mode OKLCH Color Engine (v4.4)
+## Craft Lexicon, Micro-Physics & Multimodal Taste Ingestion (v4.5)
+
+- **Context-Routed Craft Lexicon (`cards/craft-lexicon.yaml`)**: 21 measurable elevation directives across 4 families (Spatial & Figure-Ground, Optical Typography & Micro-Craft, Perceptual Signal & Information Scent, Tactile Continuity & State Physics). `lookup` automatically routes up to 6 `craft_directives` by surface, medium, axes and `--track fresh|elevate_in_place` while staying under `< 2 KiB`, excluding live-HTML tactics from PPTX and print/static/projector surfaces.
+- **Micro-Physics CSS & 4 Visual-Safety Diagnostics**: `cards/motion.css` ships damped ease-out/spring curves (`--p-ease-out`, `--prism-spring`, `--prism-snap`), tactile press (`scale(0.97)`), `@media (hover: hover)` guards, overlay `overscroll-behavior: contain` and a 1-frame `.p-no-transition` theme-switch lock. `diagnose` adds four deterministic DOM checks: `D-font-fallback` (stack-aware CJK+Latin width probe + `document.fonts` errors, waivable `major`), `D-placeholder-box` (empty grey media slots while exempting dashed recessed slots and `aria-hidden="true"`, waivable `major`), `D-transition-all` (duration `> 0` CSSOM scan, `minor`) and `D-overlay-overscroll` (live scrollable overlays missing `overscroll-behavior: contain`, `minor`).
+- **Multimodal `palette --from` & `deconstruct --grid/--pick`**: `palette --from` now accepts `.pptx`, `.html`/`.htm`, images (`.png`/`.jpg`/`.jpeg`/`.webp` via pure-Pillow `< 15 ms` OKLab k-means) and `http(s)://` URLs (hardened Playwright capture with proxy passthrough, multilingual consent dismissal, lazy-load settle, `drawn >= 15%` canvas/video pixel fallback and `untrusted_source_data` tagging). `deconstruct` adds `--grid out.png` (magenta coordinate overlay), repeatable `--pick x,y` (3×3 average RGB/hex/OKLCH) and compact Taste DNA JSON (`palette_oklch`, character-weighted `type_scale`, `surface_tokens`, `used`/`unused` keyframes and hover diffs).
+
+## Dual-Mode OKLCH Color Engine (v4.4–v4.5)
 
 `palette` now has two entry modes that share one solver and one guarantee set (contrast, lightness steps, CVD separation):
 
 - **Fresh mode — `palette --intent "<topic>"`** for 0→1 work. Hues are seeded from the topic, the reader's action and the axes, then solved into A/B/C schemes (details below).
-- **Remaster mode — `palette --from <deck.pptx|page.html>`** for mature sources. It extracts the source's semantic hues, keeps what each hue means, calibrates them into WCAG-verified jewel tones and builds a 4-layer architectural system: `ground` / `surface` / `anchor-dark` (header and conclusion band) / `recessed` (wells and secondary lanes). The output adds `source_palette` and the anchor/recessed layers as `--p-anchor-dark` and `--p-recessed` variables; `--swatch` shows the source next to A/B/C. `--from` is exclusive with `--anchor`.
+- **Remaster mode — `palette --from <deck.pptx|page.html|img|url>`** for mature sources and visual references. It extracts the source's semantic hues, keeps what each hue means, calibrates them into WCAG-verified jewel tones and builds a 4-layer architectural system: `ground` / `surface` / `anchor-dark` (header and conclusion band) / `recessed` (wells and secondary lanes). The output adds `source_palette` and the anchor/recessed layers as `--p-anchor-dark` and `--p-recessed` variables; `--swatch` shows the source next to A/B/C. `--from` is exclusive with `--anchor`.
 
 ## Track E · Architectural Remaster (v4.3–v4.4)
 
@@ -174,14 +180,14 @@ The installer symlinks to your checkout by default. Add `--copy` to copy instead
 ```bash
 python3 skill/scripts/prism.py extract-ir  deck.pptx --out ir.json        # lock headings, metrics and fact tuples (.pptx/.html/.md/.txt)
 python3 skill/scripts/prism.py lookup      --surface ppt --intent "kpi trend" --brand keynote-signal   # top-3 lenses, < 2 KiB JSON
-python3 skill/scripts/prism.py deconstruct page.html                       # measured fills, colors, whitespace and type sizes
+python3 skill/scripts/prism.py deconstruct ref.png --grid grid.png --pick 120,80   # Taste DNA, magenta grid & 3x3 pixel pick (.pptx/.html/img/URL)
 python3 skill/scripts/prism.py verify      out.pptx --facts facts.json --brand keynote-signal          # hard gate; exit 1 on failure
 python3 skill/scripts/prism.py lookup      --surface ppt --axes "audience=exec,task=decide,medium=projector"   # causal mode, always < 2048 B
-python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # one full causal record
-python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
+python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # one full causal or craft record
+python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --track elevate_in_place --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # hard checks and scenario findings in one pass
 python3 skill/scripts/prism.py palette     --brief brief.json --swatch swatch.html [--k auto|2|3|4] [--anchor "#0F766E"]   # A/B/C palettes
-python3 skill/scripts/prism.py palette     --from deck.pptx --swatch swatch.html   # remaster an existing deck/page
+python3 skill/scripts/prism.py palette     --from <deck.pptx|page.html|ref.png|https://...> --swatch swatch.html   # remaster source/reference hues
 python3 skill/scripts/prism.py env                                         # dependencies, host, image route
 python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
 python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # record a local fingerprint
@@ -196,17 +202,17 @@ PPTX and print-page inspection use local LibreOffice and Poppler (`soffice` and 
 |---|---|---|
 | `extract-ir` | `.pptx`, `.html`, `.md`, `.txt` | headings, bullets, metric tokens, fact tuples |
 | `lookup` | `--surface ppt\|html`, `--intent`, `--flags`, `--brand` | top 3 lenses + brand rules, compact JSON |
-| `deconstruct` | `.pptx`, `.html`, or a design-system dir | color shares, fonts, whitespace, container counts |
+| `deconstruct` | `.pptx`, `.html`, image (`.png`/`.jpg`/`.webp`), `http(s)` URL, or a design-system dir; optional `--grid OUT.png`, `--pick X,Y` | Color shares, fonts, whitespace, container counts, Taste DNA JSON (`palette_oklch`, `type_scale`, `surface_tokens`, `keyframes`, `hover_diffs`), optional coordinate grid and 3×3 pixel samples |
 | `verify` | `.pptx` or `.html`, `--facts`, `--brand`, `--medium`, HTML `--query` | Hard checks and telemetry. Use `--medium print` for print CSS. |
-| `lookup --axes` or `--brief` | Scenario axes, optional intent, flags and brand. A brief also supplies positive evidence for lens prerequisites. | Up to 3 expanded mechanisms, 0–2 lenses, a brand digest and all applicable rulings. Less than 2048 UTF-8 bytes including the newline. |
-| `lookup --explain` | mechanism id, `R1`–`R6`, `D-*`, `R-*`, `hard:<check>`, lens card id or `brand:<name>` | one full record (lens cards include their `skeleton`) |
-| `diagnose` | `.pptx` or `.html`, `--brief`, `--axes`, `--facts`, `--assets`, `--brand`, `--viewports WxH[,WxH…]`, `--query`, `--locale-currency`, repeatable `--waive ID:reason` | All hard failures, unwaived findings and waiver reasons. A hard failure exits 1. Reflex waivers require a specific reason of at least 24 characters. |
+| `lookup --axes` or `--brief` | Scenario axes, optional `--track fresh\|elevate_in_place`, intent, flags and brand. A brief also supplies positive evidence for lens prerequisites. | Up to 3 expanded mechanisms, 0–2 lenses, up to 6 `craft_directives`, a brand digest and all applicable rulings. Less than 2048 UTF-8 bytes including the newline. |
+| `lookup --explain` | mechanism id, craft id, `R1`–`R6`, `D-*`, `R-*`, `hard:<check>`, lens card id or `brand:<name>` | one full record (lens cards include their `skeleton`, crafts include `observable_gate`) |
+| `diagnose` | `.pptx` or `.html`, `--brief`, `--axes`, `--facts`, `--assets`, `--brand`, `--viewports WxH[,WxH…]`, `--query`, `--locale-currency`, repeatable `--waive ID:reason` | All hard failures, unwaived findings (incl. `D-font-fallback`, `D-placeholder-box`, `D-transition-all`, `D-overlay-overscroll`) and waiver reasons. A hard failure exits 1. Reflex waivers require a specific reason of at least 24 characters. |
 | `inspect` | `.html` or `.pptx`, `--brief`, `--out-dir`; or `--scores FILE` | Offline contact sheet with a 480 px squint thumbnail, per-page blank ratio and word count, review prompt and schema. Scores need page/cell evidence, `preserve` and a `disposition`; at most two rounds; `independent_pass` only for a blind `ship` ≥ 42/50. |
 | `env` | — | Dependencies (Python packages, Chromium, LibreOffice, Poppler, Node), detected host, image skills, `image_route`, watermark caution. |
 | `pref` | `list [--scope]`, `set KEY VALUE`, `unset KEY`, `add TEXT --scope S [--evidence]` | Settings in `~/.prism/preferences.json`; scoped preferences in `~/.prism/preferences.jsonl`. |
 | `ledger` | `add FILE.html [--project] [--mode]`, `list [--last 8]`, `check FILE.html [--last 3]` | Fingerprints (ground family, palette, display font, 32×20 edge layout) in `~/.prism/ledger.jsonl`. |
 | `compare` | two or more `.html` files | Pairwise OKLab palette distance and layout correlation, with `is_reskin` / `is_clone`. |
-| `palette` | `--brief`, `--axes`, `--intent`, `--k auto\|2\|3\|4`, `--count 1–3`, `--anchor #HEX`, `--from FILE.pptx\|.html`, `--swatch FILE.html`, `--out` | Schemes A/B/C with ground, surface, ink, muted, hairline, focal, per-hue hex/tint/on-fill/contrast/OKLCH, `css_vars`, ledger repulsion notes and `brief_hint.palette_k`. `--from` (exclusive with `--anchor`) extracts the source's semantic hues, jewel-calibrates them and adds `source_palette` plus anchor/recessed layers; the swatch shows source vs A/B/C. Standard library only, except `--from` on `.pptx` (python-pptx). |
+| `palette` | `--brief`, `--axes`, `--intent`, `--k auto\|2\|3\|4`, `--count 1–3`, `--anchor #HEX`, `--from <pptx\|html\|img\|url>`, `--swatch FILE.html`, `--out` | Schemes A/B/C with ground, surface, ink, muted, hairline, focal, per-hue hex/tint/on-fill/contrast/OKLCH, `css_vars`, ledger repulsion notes and `brief_hint.palette_k`. `--from` (exclusive with `--anchor`) extracts hues from `.pptx`, `.html`, images (Pillow OKLab k-means) or URLs (hardened Playwright) and adds `source_palette` plus anchor/recessed layers; the swatch shows source vs A/B/C. |
 
 Local state lives in `~/.prism/` (override with `PRISM_HOME`, outside the skill directory) and is never part of the repository.
 
@@ -214,7 +220,7 @@ A brief carries `reader`, `axes`, `evidence`, `facts` and `unknowns`. Brief fact
 
 Built-in brands: `editorial-research` (research white, cobalt), `obsidian-precision` (near-black, one sky accent), `keynote-signal` (charcoal + signal yellow, ≤ 10% area). To add your own, drop a YAML file with the same schema into `skill/brands/`.
 
-**Reproduce the KPIs:** `lookup` output size is `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` (1,883 bytes). The ~288 KB corpus is every file under `skill/` except `__pycache__` (288,306 bytes at v4.4). The 1.09 ms figure is the median of 25 fresh-process `prism.lookup()` calls, including catalog and brand YAML parsing; it was measured on v3.1, and v4.0–v4.4 leave that lookup path unchanged. The test count is `python3 -B -m pytest -q -p no:cacheprovider` (294 passed at v4.4).
+**Reproduce the KPIs:** `lookup` output size is `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` (< 2048 bytes). The ~335 KB corpus is every file under `skill/` except `__pycache__` (335,729 bytes at v4.5). The 1.09 ms figure is the median of 25 fresh-process `prism.lookup()` calls, including catalog and brand YAML parsing; it was measured on v3.1, and v4.0–v4.5 keep `lookup` sub-2 KiB. The test count is `python3 -B -m pytest -q -p no:cacheprovider` (336 passed at v4.5).
 
 ## License
 

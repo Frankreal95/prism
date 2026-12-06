@@ -1,0 +1,166 @@
+# Precision craft lexicon: named, measurable elevation moves routed by surface, axes, track and intent.
+# `lookup` returns up to 6 {id, term, directive}; `lookup --explain <id>` returns the full entry.
+# axes hints use the lookup axes (audience, task, medium, density, session, tone) plus track (fresh | elevate_in_place).
+# media: [live] entries never route to PPT or to static, print or projector HTML.
+version: 1
+entries:
+  # --- Spatial & Figure-Ground ---
+  - id: figure-ground-elevation
+    family: Spatial & Figure-Ground
+    term_zh: 图底抬升
+    surfaces: [ppt, html]
+    axes: {density: [medium, dense], tone: [neutral, precise], track: [elevate_in_place]}
+    directive: 'Canvas OKLCH L 0.03-0.04 below white cards'
+    observable_gate: OKLCH L(card) - L(canvas) is 0.03-0.04 and cards carry 0 box-shadows (PPTX 0 shape shadows).
+  - id: gravity-anchor-counterweight
+    family: Spatial & Figure-Ground
+    term_zh: 重力锚块
+    surfaces: [ppt, html]
+    axes: {audience: [exec], task: [decide, persuade], track: [elevate_in_place]}
+    directive: One --p-anchor-dark block as counterweight
+    observable_gate: Exactly 1 dark block (OKLCH L < 0.35) per slide or section, covering 8-25% of its area.
+  - id: semantic-recession
+    family: Spatial & Figure-Ground
+    term_zh: 语义退隐
+    surfaces: [ppt, html]
+    axes: {task: [decide, scan], density: [dense], track: [elevate_in_place]}
+    directive: Out-of-scope context in dashed --p-recessed
+    observable_gate: Every out-of-scope block has a 1px dashed border and --p-recessed fill, with 0 accent pixels inside.
+  - id: gestalt-proximity-deboxing
+    family: Spatial & Figure-Ground
+    term_zh: 格式塔去框
+    surfaces: [ppt, html]
+    axes: {density: [medium, dense], task: [scan, explore]}
+    directive: Intra <= 0.35x inter gap; hairlines, no boxes
+    observable_gate: Measured intra-group / inter-group gap <= 0.35 and 0 bordered containers nested inside another.
+  - id: squint-focal-dominance
+    family: Spatial & Figure-Ground
+    term_zh: 眯眼焦点
+    surfaces: [ppt, html]
+    axes: {task: [decide, persuade], session: [glance], audience: [exec, public], track: [fresh]}
+    directive: Exactly one focal anchor survives a 50% blur
+    observable_gate: The screenshot blurred to 50% resolution shows exactly 1 region at peak contrast (primary_anchor_count == 1).
+
+  # --- Optical Typography & Micro-Craft ---
+  - id: optical-edge-alignment
+    family: Optical Typography & Micro-Craft
+    term_zh: 视觉边对齐
+    surfaces: [ppt, html]
+    axes: {tone: [precise], density: [sparse, medium], audience: [exec, expert]}
+    directive: Outdent numerals/pills; ink-center icons
+    observable_gate: Display numeral and pill ink edges sit within 1px of the text column; icon ink centroid within 0.5px of its box center.
+  - id: tabular-lining-metrics
+    family: Optical Typography & Micro-Craft
+    term_zh: 等宽数字
+    surfaces: [ppt, html]
+    axes: {density: [medium, dense], task: [scan, decide], audience: [operator, expert]}
+    directive: tabular-nums lining-nums; aligned decimals
+    observable_gate: Every metric column uses tabular lining figures (PPTX a fixed-figure face); decimal points align within 0.5px.
+  - id: tri-voice-hierarchy
+    family: Optical Typography & Micro-Craft
+    term_zh: 三声部层级
+    surfaces: [ppt, html]
+    axes: {task: [persuade, decide, learn], session: [read], track: [fresh]}
+    directive: Judgment/narrative/evidence; >=300 wt jumps
+    observable_gate: Exactly 3 text voices; judgment and evidence weights differ by >= 300.
+  - id: balanced-rag-and-fade
+    family: Optical Typography & Micro-Craft
+    term_zh: 平衡行尾
+    surfaces: [ppt, html]
+    axes: {density: [medium, dense], session: [read]}
+    directive: text-wrap balance/pretty; 24px scroll fade
+    observable_gate: No headline last line under 1/3 of the line above; every overflowing cell shows a 24px bottom fade (D-scroll-clip clean).
+  - id: cjk-latin-dual-run
+    family: Optical Typography & Micro-Craft
+    term_zh: 中西双轨字
+    surfaces: [ppt, html]
+    axes: {audience: [exec, public], track: [elevate_in_place]}
+    directive: Declare Latin + CJK faces on every text run
+    observable_gate: 0 PPTX runs missing a:latin or a:ea; HTML stacks name macOS, Windows and Linux CJK faces (D-cjk-fonts clean).
+  - id: concentric-surface-optics
+    family: Optical Typography & Micro-Craft
+    term_zh: 同心圆角图边
+    surfaces: [ppt, html]
+    axes: {tone: [neutral, precise], track: [elevate_in_place]}
+    directive: 'R_out=R_in+pad<=24px; 1px black/10 image rim'
+    observable_gate: Nested corner radii satisfy R_outer = R_inner + padding (pad <= 24px) and photos carry a 1px neutral oklch(0 0 0 / 0.1) inset rim with 0 card box-shadows.
+
+  # --- Perceptual Signal & Information Scent ---
+  - id: oklch-jewel-calibration
+    family: Perceptual Signal & Information Scent
+    term_zh: 宝石色校准
+    surfaces: [ppt, html]
+    axes: {tone: [neutral, precise], track: [elevate_in_place]}
+    directive: De-pastel jewel hues; siblings share OKLCH L
+    observable_gate: Sibling series OKLCH L spread <= 0.04 and every categorical hue has chroma >= 0.08.
+  - id: high-information-scent
+    family: Perceptual Signal & Information Scent
+    term_zh: 高信息嗅觉
+    surfaces: [ppt, html]
+    axes: {task: [decide, scan, persuade], session: [glance], track: [fresh]}
+    directive: Causal-claim headlines; structural eyebrows
+    observable_gate: Every headline states a cause and a quantified effect; eyebrows name position or section, never repeat the headline.
+  - id: inline-micro-evidence
+    family: Perceptual Signal & Information Scent
+    term_zh: 行内微证据
+    surfaces: [ppt, html]
+    axes: {density: [medium, dense], task: [scan, explore], track: [elevate_in_place]}
+    directive: Inline Pareto/spark bars beside table metrics
+    observable_gate: Each ranked metric column has a same-row bar or spark whose length is proportional to its value.
+  - id: tufte-data-ink-focus
+    family: Perceptual Signal & Information Scent
+    term_zh: 数据墨聚焦
+    surfaces: [ppt, html]
+    axes: {density: [dense], tone: [precise], audience: [expert, operator]}
+    directive: Peak chroma <6% area, anomalies/gates/dates
+    observable_gate: Peak-chroma pixel share < 6% and every accent mark points to an anomaly, gate or deadline.
+
+  # --- Tactile Continuity & State Physics (live HTML only) ---
+  - id: object-constancy-zero-shift
+    family: Tactile Continuity & State Physics
+    term_zh: 零位移恒常
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], density: [medium, dense], session: [read, daily]}
+    directive: 0.00px shift on toggle; 1-frame no-transition
+    observable_gate: Header and anchor bounding boxes differ by 0.00px across language and theme toggles; scroll position is kept and theme switch applies a 1-frame .p-no-transition lock.
+  - id: hermetic-sticky-seal
+    family: Tactile Continuity & State Physics
+    term_zh: 粘顶密封
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], density: [dense], session: [read, daily]}
+    directive: Stacked sticky bars meet with a 0px gap
+    observable_gate: At mid-scroll the gap between stacked sticky bars is 0px and no content shows through (B-sticky-seam clean).
+  - id: fitts-forgiveness-and-hysteresis
+    family: Tactile Continuity & State Physics
+    term_zh: 宽容命中
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], audience: [operator], session: [daily], task: [explore]}
+    directive: '>=32px hit; hover:hover guard; contain scroll'
+    observable_gate: 'Every pill hit box is >= 32x32px; hover styles sit inside @media (hover: hover) with >= 80ms dwell / >= 200ms leave; scrollable overlays set overscroll-behavior: contain (D-overlay-overscroll clean).'
+  - id: idempotent-url-state
+    family: Tactile Continuity & State Physics
+    term_zh: 幂等链接态
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], task: [explore, scan], session: [daily]}
+    directive: View state in URL query; zero runtime deps
+    observable_gate: Reloading a copied URL restores identical filters, tab and theme; 0 third-party runtime requests.
+  - id: interruptible-damped-motion
+    family: Tactile Continuity & State Physics
+    term_zh: 可中断阻尼
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], tone: [warm, neutral], audience: [public]}
+    directive: 'Damped ease-out; press .97; exit < enter; op 1'
+    observable_gate: Reduced motion sets duration 0 (D-motion clean); press scales to 0.97, entrances start >= 0.95, exits finish faster than enter, animations retarget mid-flight and rest at opacity 1.
+  - id: layered-drawer-disclosure
+    family: Tactile Continuity & State Physics
+    term_zh: 渐进披露
+    surfaces: [html]
+    media: [live]
+    axes: {medium: [live], density: [dense], task: [decide, explore], session: [glance]}
+    directive: Summary-first view; detail in drawers
+    observable_gate: The first viewport holds the decision summary; each detail is <= 1 interaction away, not stacked above the fold.

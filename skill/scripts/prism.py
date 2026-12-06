@@ -58,15 +58,6 @@ def brand_rules(name):
 def cards(key):
     return [json.loads(line) for line in CATALOG[key].splitlines() if line.strip()]
 
-def lookup(surface, intent="", flags="", brand=None):
-    tokens = lambda s: set(re.findall(r"[\w]+", s.casefold()))
-    eligible = eligible_cards(surface, flags)
-    query = tokens(intent)
-    eligible.sort(key=lambda c: len(query & tokens(" ".join((c["id"], c["rhetorical_intent"], c["title"])))), reverse=True)
-    result = {"lenses": [{k: c[k] for k in ("id", "when_not_to_use", "creative_springboard")} for c in eligible[:3]],
-              "brand_rules": brand_rules(brand) if brand else None}
-    return fit(result, (pop_at("lenses", index) for index in (2, 1, 0)))
-
 # Causal queries are opt-in. The legacy lookup projection also serves the v1 snapshots.
 CAUSAL = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "principles").glob("causal-*.jsonl")}
 AXES = {"audience": ("exec", "operator", "expert", "public"), "task": ("decide", "scan", "explore", "learn", "persuade"),
@@ -88,6 +79,14 @@ SAFETY_RULES = {
                         "Group related controls under a shared hue and reserve accents for distinct states."),
     "D-copy-hygiene": ("copy_hygiene", "minor", "copy-accuracy", "A repeated number or unexpected currency makes the value ambiguous.",
                        "Check the highlighted text against its source and the locale named in the heading."),
+    "D-font-fallback": ("font_fallback", "major", "typography", "A declared font failed to load or fell back silently to a generic face.",
+                        "Fix the @font-face source or family name and verify the stack resolves to an installed face."),
+    "D-placeholder-box": ("placeholder_boxes", "major", "visual-honesty", "An empty low-chroma box occupies a media slot instead of real visual evidence.",
+                          "Supply a real chart, SVG or licensed image; use border-style:dashed for recessed slots or aria-hidden='true' for decorative plates."),
+    "D-transition-all": ("transition_all", "minor", "motion-discipline", "transition: all animates layout properties and causes theme-switch smears.",
+                         "Transition only specific compositor properties (transform, opacity, color, border-color) instead of all."),
+    "D-overlay-overscroll": ("overlay_overscroll", "minor", "scroll-containment", "A scrollable modal, drawer or overlay chains scroll inertia into the page behind it.",
+                             "Add overscroll-behavior: contain to scrollable dialogs, drawers and overlays."),
 }
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
@@ -213,6 +212,16 @@ def read_brief(path):
     normalised = {"palette_k": palette_k} if palette_k else {}
     return {**brief, **normalised, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
 
+def brief_track(brief):
+    """A brief's explicit track wins over its baseline triage; triage's `rebuild` routes as `fresh`."""
+    if not brief:
+        return None
+    track = brief.get("track") or (brief.get("baseline_triage") or {}).get("recommended_track")
+    track = "fresh" if track == "rebuild" else track
+    if track is not None and track not in TRACKS:
+        raise ValueError(f"--brief track must be one of {', '.join(TRACKS)} (or triage rebuild); got {track!r}")
+    return track
+
 def rank_mechanisms(axes, intent=""):
     query = set(re.findall(r"\w+", intent.casefold()))
     ranked = []
@@ -297,8 +306,9 @@ def brand_digest(name, axes, mechanism_ids):
 def wire_size(obj):
     return len(compact(obj).encode())
 
-def fit(result, steps, limit=WIRE_LIMIT):
+def fit(result, steps, limit=None):
     """Drop whole items in a fixed order until the compact JSON fits; never cut a string. Dropped ids go to 'omitted'."""
+    limit = WIRE_LIMIT if limit is None else limit
     steps = iter(steps)
     while wire_size(result) > limit:
         step = next(steps, None)
@@ -317,7 +327,113 @@ def pop_at(key, index, label=lambda item: item["id"], parent=None):
             return label(item) if label else None
     return step
 
-def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None):
+LEGACY_FIELDS = ("id", "when_not_to_use", "creative_springboard")
+LEGACY_LIMIT = 1998  # v1 lookup stays under 2000 B (with newline) for any lens triple in the catalog
+
+def lookup(surface, intent="", flags="", brand=None, track=None):
+    tokens = lambda s: set(re.findall(r"[\w]+", s.casefold()))
+    eligible = eligible_cards(surface, flags)
+    query = tokens(intent)
+    eligible.sort(key=lambda c: len(query & tokens(" ".join((c["id"], c["rhetorical_intent"], c["title"])))), reverse=True)
+    result = {"lenses": [{k: c[k] for k in LEGACY_FIELDS} for c in eligible[:3]],
+              "brand_rules": brand_rules(brand) if brand else None}
+    fit(result, (pop_at("lenses", index) for index in (2, 1, 0)))
+    # Reserve the catalog's largest lens triple so the craft count does not depend on which lenses ranked.
+    shown = sum(wire_size(lens) for lens in result["lenses"])
+    pack_crafts(result, select_craft_directives(surface, intent=intent, track=track),
+                LEGACY_LIMIT - (worst_lens_triple(surface) - shown))
+    return result
+
+@lru_cache
+def worst_lens_triple(surface):
+    sizes = sorted((wire_size({k: c[k] for k in LEGACY_FIELDS}) for c in cards({"ppt": "deck-lenses", "html": "html-lenses"}[surface])),
+                   reverse=True)
+    return sum(sizes[:3])
+
+CRAFT_FIELDS = ("id", "family", "term_zh", "surfaces", "axes", "directive", "observable_gate")
+TRACKS = ("fresh", "elevate_in_place")
+
+def craft_entries_subset(text):
+    """Read the catalog's restricted YAML (block entries; scalar, [list] or {axis: [list]} values) without PyYAML,
+    so unbranded lookups keep working on a bare interpreter. A test pins this to yaml.safe_load."""
+    entries = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or not raw.startswith(" "):
+            continue
+        if line.startswith("- "):
+            entries.append({})
+            line = line[2:]
+        key, sep, value = line.partition(": ")
+        if not sep or not entries:
+            raise ValueError(f"craft-lexicon.yaml: unsupported line {raw!r}")
+        if value.startswith("{"):
+            value = {k: [v.strip() for v in items.split(",")] for k, items in re.findall(r"(\w+): \[([^\]]*)\]", value)}
+        elif value.startswith("["):
+            value = [v.strip() for v in value[1:-1].split(",")]
+        elif value.startswith("'"):
+            value = value[1:-1].replace("''", "'")
+        entries[-1][key] = value
+    return entries
+
+@lru_cache
+def craft_lexicon():
+    text = (ROOT / "cards" / "craft-lexicon.yaml").read_text(encoding="utf-8")
+    entries = yaml.safe_load(text)["entries"] if yaml is not None else craft_entries_subset(text)
+    for entry in entries:
+        missing = [k for k in CRAFT_FIELDS if k not in entry]
+        if missing:
+            raise ValueError(f"Craft {entry.get('id')!r} lacks {', '.join(missing)}")
+        for axis, values in entry["axes"].items():
+            allowed = TRACKS if axis == "track" else AXES.get(axis)
+            if allowed is None or not set(values) <= set(allowed):
+                raise ValueError(f"Craft {entry['id']!r} has a bad axes hint {axis}={values!r}")
+        entry["_words"] = frozenset(re.findall(r"\w+", " ".join((entry["id"], entry["family"], entry["directive"])).casefold()))
+        entry["_wire"] = {"id": entry["id"], "term": entry["term_zh"], "directive": entry["directive"]}
+    return {entry["id"]: entry for entry in entries}
+
+def select_craft_directives(surface, axes=None, intent="", track=None, limit=6):
+    """Rank the craft lexicon for this context; returns up to `limit` {id, term, directive} items."""
+    return [dict(item) for item in _ranked_crafts(surface, tuple(sorted((axes or {}).items())), intent, track, limit)]
+
+@lru_cache(maxsize=4096)
+def _ranked_crafts(surface, axes_items, intent, track, limit):
+    axes = dict(axes_items)
+    query = frozenset(re.findall(r"\w+", intent.casefold()))
+    static = axes.get("medium") in STATIC_MEDIA
+    pool = []
+    for order, entry in enumerate(craft_lexicon().values()):
+        if surface not in entry["surfaces"] or "media" in entry and (surface != "html" or static):
+            continue
+        hints = entry["axes"]
+        score = (2 * sum(value in hints.get(axis, ()) for axis, value in axes.items())
+                 + 3 * (track in hints.get("track", ())) + len(query & entry["_words"])
+                 + (entry["surfaces"] == [surface]))
+        pool.append((score, order, entry))
+    picked, families = [], Counter()
+    while pool and len(picked) < limit:
+        # Family diversity breaks near-ties: each earlier pick from the same family costs one point.
+        best = max(pool, key=lambda item: (item[0] - families[item[2]["family"]], -item[1]))
+        pool.remove(best)
+        families[best[2]["family"]] += 1
+        picked.append(best[2]["_wire"])
+    return tuple(picked)
+
+def pack_crafts(result, crafts, limit=None):
+    """Append the longest top-ranked prefix of crafts that keeps the payload within limit; never drops core fields."""
+    limit = WIRE_LIMIT if limit is None else limit
+    room = limit - wire_size(result) - len(',"craft_directives":[]')
+    packed = []
+    for item in crafts:
+        room -= wire_size(item) + bool(packed)
+        if room < 0:
+            break
+        packed.append(item)
+    if packed:
+        result["craft_directives"] = packed
+    return len(packed)
+
+def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None, track=None):
     candidates = rank_mechanisms(axes, intent)
     kept, resolved = resolve_conflicts(axes, candidates)
     shown = kept[:3]
@@ -344,6 +460,15 @@ def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None):
     note = companion("prism_ledger").avoid_recent(companion("prism_env").state_home())
     if note and wire_size({**result, "avoid_recent": note}) <= WIRE_LIMIT:
         result["avoid_recent"] = note
+    # Crafts take only leftover bytes. Ruling notes yield to them only if doing so admits more crafts.
+    crafts = select_craft_directives(surface, axes, intent, track)
+    before_count = pack_crafts(dict(result), crafts)
+    if any("note" in ruling for ruling in resolved) and before_count < len(crafts):
+        trimmed = {**result, "resolved": [{k: v for k, v in r.items() if k != "note"} for r in resolved]}
+        if pack_crafts(trimmed, crafts) > before_count:
+            for ruling in resolved:
+                ruling.pop("note", None)
+    pack_crafts(result, crafts)
     return result
 
 def explain(rule_id):
@@ -351,6 +476,9 @@ def explain(rule_id):
         card = next((c for c in cards(catalog) if c["id"] == rule_id), None)
         if card is not None:
             return {"kind": "card", **card}
+    craft = craft_lexicon().get(rule_id)
+    if craft is not None:
+        return {"kind": "craft", **{k: craft[k] for k in (*CRAFT_FIELDS, "media") if k in craft}}
     if rule_id in REFLEX_RULES:
         harm, fix = REFLEX_RULES[rule_id]
         return dict(kind="reflex", id=rule_id, harm=harm, fix=fix, waivable=True)
@@ -1105,7 +1233,7 @@ def painted_occlusions(page, samples):
             mask.evaluate("e=>e.remove()")
     return issues
 
-def _primary_html_scan(page, action, medium, assets, styles):
+def _primary_html_scan(page, action, medium, assets, styles, grid=None, picks=()):
     data = page.evaluate(DOM_SCAN, action == "diagnose")
     if action in ("verify", "diagnose"):
         safety = page.evaluate((ROOT / "scripts/visual_safety.js").read_text(encoding="utf-8"),
@@ -1115,7 +1243,10 @@ def _primary_html_scan(page, action, medium, assets, styles):
             if issue not in data["occlusions"]:
                 data["occlusions"].append(issue)
     if action == "diagnose":
-        data.update(reflex=safety["reflex"], motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]))
+        data.update(reflex=safety["reflex"], motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]),
+                    font_fallback=safety["fontFallback"], placeholder_boxes=safety["placeholderBoxes"],
+                    transition_all=safety["transitionAll"],
+                    overlay_overscroll=[] if medium in STATIC_MEDIA else safety["overlayOverscroll"])
         if assets is not None:
             data["assets"], data["image_runs"] = companion("prism_assets").html_check(page, assets, contrast_ratio)
     if action != "extract-ir":
@@ -1141,6 +1272,13 @@ def _primary_html_scan(page, action, medium, assets, styles):
                 rgb = bytes(round(v*a/255+255-a) for v in (r,g,b))
                 colors["#"+rgb.hex().upper()] += count
         data.update(area_stats(colors))
+    if action == "deconstruct":
+        taste = companion("prism_color").probe_taste_on_page(page, grid_out=grid, picks=picks, is_remote=False, settle=False)
+        data["taste_dna"] = taste["taste_dna"]
+        if taste["grid"] is not None:
+            data["grid"] = taste["grid"]
+        if taste["picks"]:
+            data["picks"] = taste["picks"]
     if action in ("verify", "diagnose") and medium != "print":
         data.update(page.evaluate(SCROLL_SCAN, action == "diagnose"))
         if medium not in STATIC_MEDIA:
@@ -1148,7 +1286,7 @@ def _primary_html_scan(page, action, medium, assets, styles):
     return data
 
 
-def html(path, action, medium=None, assets=None, viewports=None, query=""):
+def html(path, action, medium=None, assets=None, viewports=None, query="", grid=None, picks=()):
     from playwright.sync_api import Error, sync_playwright
     check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
     sizes = viewports or (SCREEN_VIEWPORTS if check_fit else SCREEN_VIEWPORTS[:1])
@@ -1194,7 +1332,7 @@ def html(path, action, medium=None, assets=None, viewports=None, query=""):
                     if check_fit:
                         fits.append(page.evaluate(VIEWPORT_FIT))
                     if index == 0:
-                        data = _primary_html_scan(page, action, medium, assets, styles)
+                        data = _primary_html_scan(page, action, medium, assets, styles, grid=grid, picks=picks)
                 finally:
                     context.close()
         finally:
@@ -1225,21 +1363,60 @@ def extract_ir(path):
     bullets = re.findall(r"^\s*(?:[-*+•]|\d+[.)])[ \t]+(.+)", source, re.M)
     return document_ir([re.sub(r"^(?:#{1,6}|[-*+•]|\d+[.)])\s+", "", s.strip()) for s in source.splitlines()], headings, bullets)
 
-def deconstruct(path):
+def deconstruct(path, grid=None, picks=()):
+    color = companion("prism_color")
+    coords = [color.parse_pick(p) for p in (picks or ())]
+    if color.is_url(str(path)):
+        captured = color.web_taste_capture(str(path), launch_fn=launch_chromium,
+                                           grid_out=grid, picks=coords, is_remote=True)
+        out = {"kind": "url", "url": str(path).strip(), "untrusted_source_data": True,
+               "taste_dna": captured["taste_dna"]}
+        if captured["grid"] is not None:
+            out["grid"] = captured["grid"]
+        if captured["picks"]:
+            out["picks"] = captured["picks"]
+        return out
     path = Path(path)
     if path.is_dir():
+        if grid is not None or coords:
+            raise ValueError("--grid and --pick require an image, .html or URL input")
         read = lambda name: (path / name).read_text(encoding="utf-8-sig")
         return dict(manifest=json.loads(read("manifest.json")), tokens_css=read("tokens.css"), design_summary=read("DESIGN.md").strip()[:1600])
     if path.suffix.lower() == ".pptx":
+        if grid is not None or coords:
+            raise ValueError("--grid and --pick require an image, .html or URL input")
         keys = ("slide","shape_count","native_shapes","native_tables","native_charts","media_images","whitespace_estimate",
                 "background_fill","dominant_fills","dominant_font_colors","missing_ea")
         return {"slides":[{k:s[k] for k in keys} for s in deck(path)["slides"]]}
-    if path.suffix.lower() != ".html":
-        raise ValueError("deconstruct accepts a design-system directory, .pptx or .html")
-    data = html(path, "deconstruct")
+    if path.suffix.lower() in color.IMAGE_SUFFIXES:
+        from PIL import Image
+        if not path.exists():
+            raise ValueError(f"deconstruct file not found: {path}")
+        with Image.open(path) as im:
+            rgb = im.convert("RGB")
+            w, h = rgb.size
+            palette = color.image_oklab_palette(rgb)
+            neutrals = [c for c in palette if color._neutral(c["hex"])]
+            ground = neutrals[0]["hex"] if neutrals else (palette[0]["hex"] if palette else "#FFFFFF")
+            out = {"kind": "image", "file": path.name, "width": w, "height": h,
+                   "ground": ground, "palette_oklch": palette}
+            if grid is not None:
+                out["grid"] = str(color.draw_grid(rgb, grid))
+            if coords:
+                out["picks"] = [color.pick_pixel(rgb, x, y) for x, y in coords]
+            return out
+    if path.suffix.lower() not in (".html", ".htm"):
+        raise ValueError("deconstruct accepts a design-system directory, .pptx, .html, image (.png/.jpg/.jpeg/.webp) or http(s) URL")
+    data = html(path, "deconstruct", grid=grid, picks=coords)
     data["ui_color_shares"] = dict(list(data["ui_color_shares"].items())[:32])
     keys = ("ui_color_shares","ui_accent_share","neutral_share","scrollWidth","innerWidth","bordered_container_count")
-    return {**{k:data[k] for k in keys}, "font_sizes_px":sorted({r["size"] for r in data["runs"]})}
+    out = {**{k:data[k] for k in keys}, "font_sizes_px":sorted({r["size"] for r in data["runs"]}),
+           "taste_dna": data["taste_dna"]}
+    if "grid" in data:
+        out["grid"] = data["grid"]
+    if "picks" in data:
+        out["picks"] = data["picks"]
+    return out
 
 def fact_list(facts):
     default_scope = None
@@ -1652,9 +1829,11 @@ def refuse_aliased_outputs(args):
     every filesystem, even before either file exists, since the check cannot know where the files will be written."""
     files = [(flag, getattr(args, attr, None)) for flag, attr in
              (("path", "path"), ("--brief", "brief"), ("--facts", "facts"), ("--assets", "assets"),
-              ("--scores", "scores"), ("--from", "from_path"), ("--swatch", "swatch"), ("--out", "out"))]
-    files = [(flag, Path(value)) for flag, value in files if value is not None]
-    outputs = {"--swatch", "--out"}
+              ("--scores", "scores"), ("--from", "from_path"), ("--swatch", "swatch"),
+              ("--grid", "grid"), ("--out", "out"))]
+    files = [(flag, Path(value)) for flag, value in files
+             if value is not None and not (isinstance(value, str) and value.strip().lower().startswith(("http://", "https://")))]
+    outputs = {"--swatch", "--out", "--grid"}
     for i, (flag_a, a) in enumerate(files):
         for flag_b, b in files[i + 1:]:
             if not {flag_a, flag_b} & outputs:
@@ -1684,17 +1863,23 @@ def main(argv=None):
             sub.add_argument("--surface", choices=("ppt","html"))
             sub.add_argument("--intent", default="")
             sub.add_argument("--flags", default="")
-            sub.add_argument("--explain", metavar="ID", help="Full record of a lens card, mechanism, rule or brand:<name>")
+            sub.add_argument("--explain", metavar="ID", help="Full record of a lens card, craft, mechanism, rule or brand:<name>")
+            sub.add_argument("--track", choices=TRACKS, help="Route craft directives; default from the brief's track or baseline_triage")
         else:
-            # Path normalisation would collapse slashes inside an embedded query.
-            sub.add_argument("path", type=str if name in ("verify", "diagnose") else Path)
+            # Path normalisation would collapse slashes inside an embedded query or http(s) URL.
+            sub.add_argument("path", type=str if name in ("verify", "diagnose", "deconstruct") else Path)
         if name in ("lookup", "diagnose"):
             sub.add_argument("--axes", help="comma list of axis=value: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in AXES.items()))
             sub.add_argument("--brief", type=Path, help="JSON with reader, axes, evidence, facts and unknowns")
         if name in ("verify", "lookup", "diagnose"):
             sub.add_argument("--brand")
-        if name in ("verify", "extract-ir", "diagnose"):
+        if name in ("verify", "extract-ir", "diagnose", "deconstruct"):
             sub.add_argument("--out", type=Path)
+        if name == "deconstruct":
+            sub.add_argument("--grid", type=Path, metavar="OUT_PNG",
+                             help="write a magenta coordinate grid PNG overlay for image/HTML/URL inputs")
+            sub.add_argument("--pick", action="append", default=[], metavar="X,Y",
+                             help="sample 3x3 average RGB/hex/OKLCH colour at pixel coordinate X,Y (repeatable)")
         if name in ("verify", "diagnose"):
             sub.add_argument("--facts", type=Path)
             sub.add_argument("--query", default="", metavar="KEY=VALUE[&...]",
@@ -1726,7 +1911,8 @@ def main(argv=None):
         elif args.action in ("ledger", "compare"):
             result = ledger.command(args, env.state_home(), launch_chromium)
         elif args.action == "palette":
-            result = companion("prism_color").command(args, brief, axes, ledger.recent(env.state_home(), 3))
+            result = companion("prism_color").command(args, brief, axes, ledger.recent(env.state_home(), 3),
+                                                      launch_fn=launch_chromium)
         elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
@@ -1739,9 +1925,10 @@ def main(argv=None):
         elif args.action == "lookup" and args.explain:
             result = explain(args.explain)
         elif args.action == "lookup" and (args.axes is not None or brief is not None):
-            result = lookup_axes(args.surface, axes, args.intent, args.flags, args.brand, brief["evidence"] if brief else None)
+            result = lookup_axes(args.surface, axes, args.intent, args.flags, args.brand, brief["evidence"] if brief else None,
+                                 args.track or brief_track(brief))
         elif args.action == "lookup":
-            result = lookup(args.surface, args.intent, args.flags, args.brand)
+            result = lookup(args.surface, args.intent, args.flags, args.brand, args.track)
         elif args.action == "diagnose":
             result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
                               query=args.query, locale_currency=args.locale_currency)
@@ -1750,7 +1937,7 @@ def main(argv=None):
         elif args.action == "extract-ir":
             result = extract_ir(args.path)
         else:
-            result = deconstruct(args.path)
+            result = deconstruct(args.path, grid=args.grid, picks=args.pick)
         output = compact(result) if args.action in ("lookup", "diagnose") else json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
         if args.action == "lookup" and result.get("kind") != "card" and len(output.encode("utf-8")) > WIRE_LIMIT:
             raise ValueError("This full custom catalog record exceeds the lookup byte budget. Shorten the source entry.")

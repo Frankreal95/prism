@@ -1,8 +1,25 @@
-/* Set --step per element and pathLength="1" on the SVG stroke. */
+/* Prism micro-physics: damped ease-out, tactile press, hover guard, overscroll containment, 1-frame theme lock.
+   Set --step per element and pathLength="1" on the SVG stroke. */
+:root {
+  --p-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --p-ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+  --prism-spring: cubic-bezier(0.23, 1, 0.32, 1);
+  --prism-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+button:not(:disabled):active, [role="tab"]:not([aria-disabled="true"]):active, [data-press]:not(:disabled):active {
+  transform: scale(0.97);
+  transition: transform 150ms var(--p-ease-out);
+}
+@media (hover: hover) {
+  [data-hover] { transition: background-color 150ms var(--p-ease-out), border-color 150ms var(--p-ease-out); }
+}
+dialog, [role="dialog"], .drawer, .p-overlay { overscroll-behavior: contain; }
+[data-snap] { scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+.p-no-transition, .p-no-transition * { transition: none !important; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-enter] { animation: enter 420ms ease-out backwards; animation-delay: calc(var(--step, 0) * 65ms); }
-  [data-draw] { stroke-dasharray: 1; animation: draw 650ms ease-out backwards; }
-  @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+  [data-enter] { animation: enter 320ms var(--p-ease-out) backwards; animation-delay: calc(var(--step, 0) * 55ms); }
+  [data-draw] { stroke-dasharray: 1; animation: draw 600ms var(--p-ease-move) backwards; }
+  @keyframes enter { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
   @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 }
 @media print {

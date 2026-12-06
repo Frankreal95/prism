@@ -8,9 +8,13 @@ import colorsys
 import hashlib
 import html
 import importlib.util
+from io import BytesIO
 import math
+import os
 import re
+import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 MARKERS = ["●", "▲", "■", "◆"]
 RATIOS = {2: "70:30", 3: "60:25:15", 4: "25:25:25:25"}
@@ -531,8 +535,9 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
             "brief_hint": {"palette_k": k}, "schemes": schemes}
 
 
-# ---------------------------------------------------------------- remaster (--from)
+# ---------------------------------------------------------------- remaster (--from) & multimodal taste capture
 SOURCE_SUFFIXES = (".pptx", ".html", ".htm")
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 NEUTRAL_C = .035
 CLUSTER_GAP = 28.0
 CSS_COLOR = re.compile(r"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Fa-f])|"
@@ -541,13 +546,463 @@ CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 GROUND_SELECTOR = re.compile(r"(?:^|[\s,>+~])(?:html|body|:root)(?![\w-])", re.I)
 
 
+def is_url(value):
+    return isinstance(value, str) and bool(re.match(r"^https?://", value.strip(), re.I))
+
+
 def _source_path(path):
+    if is_url(str(path)):
+        return str(path).strip()
     path = Path(path)
     if not path.exists():
         raise ValueError(f"--from file not found: {path}")
-    if path.suffix.lower() not in SOURCE_SUFFIXES:
-        raise ValueError(f"--from expects .pptx, .html or .htm, got {path.suffix or 'no suffix'!r}")
+    if path.suffix.lower() not in (*SOURCE_SUFFIXES, *IMAGE_SUFFIXES):
+        raise ValueError(f"--from expects .pptx, .html or .htm, image ({', '.join(IMAGE_SUFFIXES)}) "
+                         f"or http(s) URL, got {path.suffix or 'no suffix'!r}")
     return path
+
+
+def _oklab_hex(L, a, b):
+    rgb = oklab_linear(L, a, b)
+    return "#" + "".join(f"{_quantise(c):02X}" for c in rgb)
+
+
+def image_oklab_palette(img_or_path, k=10, merge_dist=0.045):
+    """Pure-Pillow deterministic OKLab k-means (<15ms): thumbnail to 220px, MEDIANCUT to <=64 weighted bins,
+    lightness-quantile seeds, weighted OKLab k-means, then merge near-identical perceptual clusters."""
+    from PIL import Image
+    close_after = not isinstance(img_or_path, Image.Image)
+    im = Image.open(img_or_path) if close_after else img_or_path
+    try:
+        rgb = im.convert("RGB")
+        rgb.thumbnail((220, 220), Image.Resampling.BILINEAR)
+        quant = rgb.quantize(colors=64, method=Image.Quantize.MEDIANCUT)
+        pal = quant.getpalette() or []
+        hist = quant.histogram()
+        pts = []
+        for idx, count in enumerate(hist):
+            if count > 0 and idx * 3 + 2 < len(pal):
+                r, g, b = pal[idx * 3], pal[idx * 3 + 1], pal[idx * 3 + 2]
+                lab = linear_oklab(_decode(r / 255), _decode(g / 255), _decode(b / 255))
+                pts.append((lab[0], lab[1], lab[2], float(count)))
+        if not pts:
+            r, g, b = rgb.getpixel((0, 0))
+            lab = linear_oklab(_decode(r / 255), _decode(g / 255), _decode(b / 255))
+            pts = [(lab[0], lab[1], lab[2], 1.0)]
+    finally:
+        if close_after:
+            im.close()
+    pts.sort(key=lambda p: (p[0], p[1], p[2]))
+    total = sum(p[3] for p in pts)
+    kk = min(k, len(pts))
+    # Deterministic lightness-quantile seeding (eliminates random seed drift).
+    centers = []
+    cum = 0.0
+    targets = [total * (i + 0.5) / kk for i in range(kk)]
+    t_idx = 0
+    for L, a, b, w in pts:
+        cum += w
+        while t_idx < kk and cum >= targets[t_idx]:
+            centers.append([L, a, b])
+            t_idx += 1
+    while len(centers) < kk:
+        centers.append([pts[-1][0], pts[-1][1], pts[-1][2]])
+    # Weighted OKLab k-means (8 iterations on <=64 weighted bins).
+    for _ in range(8):
+        sums = [[0.0, 0.0, 0.0, 0.0] for _ in range(kk)]
+        for L, a, b, w in pts:
+            best_i = 0
+            best_d = 1e9
+            for i, (cL, ca, cb) in enumerate(centers):
+                d = (L - cL) ** 2 + (a - ca) ** 2 + (b - cb) ** 2
+                if d < best_d:
+                    best_d = d
+                    best_i = i
+            s = sums[best_i]
+            s[0] += L * w
+            s[1] += a * w
+            s[2] += b * w
+            s[3] += w
+        for i, (sL, sa, sb, sw) in enumerate(sums):
+            if sw > 0:
+                centers[i] = [sL / sw, sa / sw, sb / sw]
+    # Final assignment weights
+    clusters = [[0.0, 0.0, 0.0, 0.0] for _ in range(kk)]
+    for L, a, b, w in pts:
+        best_i = min(range(kk), key=lambda i: (L - centers[i][0]) ** 2 + (a - centers[i][1]) ** 2 + (b - centers[i][2]) ** 2)
+        c = clusters[best_i]
+        c[0] += L * w
+        c[1] += a * w
+        c[2] += b * w
+        c[3] += w
+    raw = sorted([[c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]] for c in clusters if c[3] > 0], key=lambda x: -x[3])
+    merged = []
+    for L, a, b, w in raw:
+        home = next((m for m in merged if math.dist((m[0], m[1], m[2]), (L, a, b)) < merge_dist), None)
+        if home:
+            tw = home[3] + w
+            home[0] = (home[0] * home[3] + L * w) / tw
+            home[1] = (home[1] * home[3] + a * w) / tw
+            home[2] = (home[2] * home[3] + b * w) / tw
+            home[3] = tw
+        else:
+            merged.append([L, a, b, w])
+    merged.sort(key=lambda x: -x[3])
+    out = []
+    for L, a, b, w in merged:
+        hx = _oklab_hex(L, a, b)
+        oL, oC, oh = hex_oklch(hx)
+        out.append({"hex": hx, "oklch": [round(oL, 3), round(oC, 3), round(oh, 1)], "share": round(w / total, 4)})
+    return out
+
+
+def _image_samples(img_or_path):
+    palette = image_oklab_palette(img_or_path)
+    samples, grounds = [], {}
+    for item in palette:
+        if _neutral(item["hex"]):
+            grounds[item["hex"]] = grounds.get(item["hex"], 0.0) + item["share"]
+        else:
+            samples.append((item["hex"], item["share"]))
+    return samples, grounds, palette
+
+
+def parse_pick(value):
+    m = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", str(value))
+    if not m:
+        raise ValueError(f"--pick expects x,y non-negative integers; got {value!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def pick_pixel(img, x, y):
+    """3x3 average pixel colour around (x, y) as RGB, #RRGGBB and OKLCH."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    if not (0 <= x < w and 0 <= y < h):
+        raise ValueError(f"--pick coordinate ({x},{y}) out of bounds for {w}x{h} image")
+    rs, gs, bs = [], [], []
+    for yy in range(max(0, y - 1), min(h, y + 2)):
+        for xx in range(max(0, x - 1), min(w, x + 2)):
+            r, g, b = rgb.getpixel((xx, yy))
+            rs.append(r)
+            gs.append(g)
+            bs.append(b)
+    r, g, b = round(sum(rs) / len(rs)), round(sum(gs) / len(gs)), round(sum(bs) / len(bs))
+    hx = f"#{r:02X}{g:02X}{b:02X}"
+    L, C, hue = hex_oklch(hx)
+    return {"x": x, "y": y, "rgb": [r, g, b], "hex": hx, "oklch": [round(L, 3), round(C, 3), round(hue, 1)]}
+
+
+def draw_grid(img, out_path):
+    """Overlay a magenta (#C0007F) coordinate grid and axis labels onto an image and save PNG."""
+    from PIL import Image, ImageDraw, ImageFont
+    base = img.convert("RGBA")
+    w, h = base.size
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    font = ImageFont.load_default()
+    step = 20 if max(w, h) <= 320 else 50 if max(w, h) <= 900 else 100
+    major = (192, 0, 127, 175)
+    minor = (192, 0, 127, 65)
+    label_bg = (192, 0, 127, 220)
+    if step >= 50:
+        half = step // 2
+        for x in range(half, w, step):
+            draw.line([(x, 0), (x, h)], fill=minor, width=1)
+        for y in range(half, h, step):
+            draw.line([(0, y), (w, y)], fill=minor, width=1)
+    for x in range(0, w, step):
+        draw.line([(x, 0), (x, h)], fill=major, width=1)
+        if x > 0:
+            txt = str(x)
+            draw.rectangle([x + 2, 2, x + 6 + len(txt) * 6, 14], fill=label_bg)
+            draw.text((x + 4, 3), txt, fill=(255, 255, 255, 255), font=font)
+    for y in range(0, h, step):
+        draw.line([(0, y), (w, y)], fill=major, width=1)
+        if y > 0:
+            txt = str(y)
+            draw.rectangle([2, y + 2, 6 + len(txt) * 6, y + 14], fill=label_bg)
+            draw.text((4, y + 3), txt, fill=(255, 255, 255, 255), font=font)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.alpha_composite(base, overlay).convert("RGB").save(out_path, format="PNG")
+    return out_path.resolve()
+
+
+CONSENT_AND_SETTLE_JS = r"""async () => {
+  const BANNER = /cookie|consent|gdpr|privacy|banner|cmp|onetrust|didomi|quantcast/i;
+  const BTN = /^(accept|agree|allow|got it|ok|reject|decline|dismiss|close|continue|同意|接受|知道了|关闭|跳过|继续|aceptar|rechazar|cerrar|tout accepter|akzeptieren)/i;
+  let clicks = 0;
+  for (const el of document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[role="region"]')) {
+    const sig = [el.id, typeof el.className === 'string' ? el.className : '', el.getAttribute('aria-label') || ''].join(' ');
+    if (!BANNER.test(sig)) continue;
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden') continue;
+    for (const btn of el.querySelectorAll('button,a,[role="button"]')) {
+      if (clicks < 2 && BTN.test((btn.textContent || '').trim())) {
+        try { btn.click(); clicks++; } catch {}
+        break;
+      }
+    }
+    if (['fixed', 'sticky'].includes(s.position)) el.style.setProperty('display', 'none', 'important');
+  }
+  try { document.activeElement?.blur?.(); } catch {}
+  const maxY = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+  const step = Math.max(200, Math.round(innerHeight * 0.8));
+  for (let i = 1, y = step; i <= 4 && y <= maxY; i++, y += step) {
+    window.scrollTo({left: 0, top: Math.min(y, maxY), behavior: 'instant'});
+    await new Promise(r => setTimeout(r, 60));
+  }
+  window.scrollTo({left: 0, top: 0, behavior: 'instant'});
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+}"""
+
+TASTE_DIGEST_JS = r"""() => {
+  const visible = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  const toHex = c => {
+    const m = c && c.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/i);
+    if (!m) return null;
+    const a = m[4] === undefined ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+    if (a < 0.15) return null;
+    return '#' + [m[1], m[2], m[3]].map(v => Math.round(+v).toString(16).padStart(2, '0')).join('').toUpperCase();
+  };
+  const alphaOf = c => {
+    const m = c && c.match(/rgba?\([^,]+,[^,]+,[^,]+[,/]\s*([\d.]+%?)\s*\)/i);
+    if (!m) return null;
+    return m[1].endsWith('%') ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+  };
+  const bgWeights = new Map(), textWeights = new Map(), typeMap = new Map();
+  const radii = new Set(), borderAlphas = new Set(), hairlines = new Set();
+  const usedAnims = new Set(), allKeyframes = new Set();
+
+  for (const el of [document.documentElement, document.body, ...document.body.querySelectorAll('*')]) {
+    if (!el || el.matches('script,style,template,svg,svg *')) continue;
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility !== 'visible' || Number(s.opacity) <= 0.05) continue;
+    const anim = s.animationName;
+    if (anim && anim !== 'none') anim.split(',').forEach(n => { const t = n.trim(); if (t && t !== 'none') usedAnims.add(t); });
+    const r = el.getBoundingClientRect();
+    const area = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) *
+                 Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const bgHex = toHex(s.backgroundColor);
+    if (bgHex) {
+      const w = (el === document.documentElement || el === document.body) ? innerWidth * innerHeight : area;
+      if (w > 0) bgWeights.set(bgHex, (bgWeights.get(bgHex) || 0) + w);
+    }
+    const rad = Math.round(parseFloat(s.borderTopLeftRadius) || 0);
+    if (rad > 0 && rad < 900) radii.add(rad);
+    const bw = parseFloat(s.borderTopWidth) || parseFloat(s.borderBottomWidth) || 0;
+    if (bw > 0 && bw <= 2) {
+      const ba = alphaOf(s.borderTopColor || s.borderBottomColor);
+      if (ba !== null && ba > 0 && ba < 1) borderAlphas.add(Math.round(ba * 100) / 100);
+      const bh = toHex(s.borderTopColor || s.borderBottomColor);
+      if (bh) hairlines.add(bh);
+    }
+  }
+
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    const walk = list => {
+      for (const rule of list) {
+        if (rule.type === CSSRule.KEYFRAMES_RULE) allKeyframes.add(rule.name);
+        else if (rule.cssRules) walk(rule.cssRules);
+      }
+    };
+    walk(rules);
+  }
+
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while (node = walker.nextNode()) {
+    const e = node.parentElement, txt = node.textContent.trim();
+    if (!txt || !e || e.closest('script,style,template,svg') || !visible(e)) continue;
+    const s = getComputedStyle(e);
+    const chars = [...txt].length;
+    const fg = toHex(s.color);
+    if (fg) textWeights.set(fg, (textWeights.get(fg) || 0) + chars);
+    const fam = s.fontFamily.split(',')[0].replace(/^["']|["']$/g, '').trim();
+    const size = Math.round(parseFloat(s.fontSize) * 10) / 10;
+    const lh = s.lineHeight === 'normal' ? 'normal' : String(Math.round(parseFloat(s.lineHeight) * 10) / 10);
+    const key = `${fam}|${size}|${lh}|${s.fontWeight}|${s.letterSpacing}|${e.localName}`;
+    const prev = typeMap.get(key);
+    if (prev) prev.chars += chars;
+    else typeMap.set(key, {family: fam, size_px: size, line_height: lh, weight: s.fontWeight,
+                           tracking: s.letterSpacing, tag: e.localName, chars, sample: txt.slice(0, 36)});
+  }
+
+  let drawnArea = 0;
+  const vpArea = Math.max(1, innerWidth * innerHeight);
+  for (const el of document.querySelectorAll('canvas,video,iframe')) {
+    if (!visible(el)) continue;
+    const r = el.getBoundingClientRect();
+    const ox = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+    const oy = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    drawnArea += ox * oy;
+  }
+
+  const solid = [], ghost = [];
+  for (const el of document.querySelectorAll('button,a[href],[role="button"]')) {
+    if (!visible(el) || el.matches(':disabled,[aria-disabled="true"]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 36 || r.height < 20 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+    const s = getComputedStyle(el);
+    const bgHex = toHex(s.backgroundColor);
+    const item = {
+      label: (el.textContent || el.getAttribute('aria-label') || el.localName).trim().slice(0, 32),
+      cx: Math.round((r.left + r.right) / 2), cy: Math.round((r.top + r.bottom) / 2),
+      transition: s.transition, rest_bg: s.backgroundColor, rest_color: s.color,
+      rest_border: s.borderColor, rest_transform: s.transform, rest_opacity: s.opacity,
+    };
+    if (bgHex) solid.push(item);
+    else ghost.push(item);
+  }
+  const hoverTargets = [...solid.slice(0, 2), ...ghost.slice(0, 2)];
+
+  const usedKf = [...allKeyframes].filter(n => usedAnims.has(n)).sort();
+  const unusedKf = [...allKeyframes].filter(n => !usedAnims.has(n)).sort();
+  return {
+    bg_weights: [...bgWeights.entries()],
+    text_weights: [...textWeights.entries()],
+    type_scale: [...typeMap.values()].sort((a, b) => b.chars - a.chars).slice(0, 10),
+    surface_tokens: {
+      radii_px: [...radii].sort((a, b) => a - b).slice(0, 8),
+      border_alphas: [...borderAlphas].sort((a, b) => a - b).slice(0, 6),
+      hairline_colors: [...hairlines].slice(0, 6),
+    },
+    keyframes: {used: usedKf, unused: unusedKf},
+    drawn_ratio: Math.round(Math.min(1, drawnArea / vpArea) * 1000) / 1000,
+    hover_targets: hoverTargets,
+  };
+}"""
+
+
+def _default_launch_chromium(pw):
+    from playwright.sync_api import Error
+    try:
+        return pw.chromium.launch()
+    except Error as exc:
+        if sys.platform != "darwin" or "bootstrap_check_in" not in str(exc):
+            raise
+        return pw.chromium.launch(args=["--single-process", "--no-zygote", "--in-process-gpu"])
+
+
+def _proxy_for_url(url):
+    host = (urlparse(url).hostname or "").lower()
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return None
+    proxy = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+             or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy"))
+    if not proxy:
+        return None
+    bypass = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "localhost,127.0.0.1,::1"
+    return {"server": proxy, "bypass": bypass}
+
+
+def probe_taste_on_page(page, *, grid_out=None, picks=(), is_remote=False, settle=False):
+    """Extract compact Taste DNA from an already-loaded Playwright page, plus optional grid/pick sampling."""
+    if settle:
+        page.evaluate(CONSENT_AND_SETTLE_JS)
+    digest = page.evaluate(TASTE_DIGEST_JS)
+    hover_diffs = []
+    if digest["hover_targets"]:
+        page.mouse.move(2, 2)
+        for target in digest["hover_targets"]:
+            page.mouse.move(target["cx"], target["cy"])
+            page.wait_for_timeout(120)
+            after = page.evaluate("""({x, y}) => {
+              const el = document.elementFromPoint(x, y)?.closest('button,a[href],[role="button"]') || document.elementFromPoint(x, y);
+              if (!el) return null;
+              const s = getComputedStyle(el);
+              return {bg: s.backgroundColor, color: s.color, border: s.borderColor, transform: s.transform, opacity: s.opacity};
+            }""", {"x": target["cx"], "y": target["cy"]})
+            if after:
+                changed = any(after[k] != target["rest_" + k] for k in ("bg", "color", "border", "transform", "opacity"))
+                hover_diffs.append({"label": target["label"], "transition": target["transition"],
+                                    "rest_bg": target["rest_bg"], "hover_bg": after["bg"],
+                                    "rest_color": target["rest_color"], "hover_color": after["color"],
+                                    "changed": changed})
+        page.mouse.move(2, 2)
+    need_pixels = digest["drawn_ratio"] >= 0.15 or grid_out is not None or bool(picks) or is_remote
+    pixel_palette = []
+    grid_path = None
+    pick_results = []
+    if need_pixels:
+        from PIL import Image
+        png = page.screenshot(animations="disabled")
+        with Image.open(BytesIO(png)) as im:
+            rgb = im.convert("RGB")
+            pixel_palette = image_oklab_palette(rgb)
+            if grid_out is not None:
+                grid_path = str(draw_grid(rgb, grid_out))
+            if picks:
+                pick_results = [pick_pixel(rgb, x, y) for x, y in picks]
+    # Build area/char-weighted DOM samples + pixel fallback when drawn >= 15%
+    samples, grounds = [], {}
+    total_bg = sum(w for _, w in digest["bg_weights"]) or 1.0
+    total_txt = sum(w for _, w in digest["text_weights"]) or 1.0
+    for hx, w in digest["bg_weights"]:
+        share = w / total_bg
+        if _neutral(hx):
+            grounds[hx] = grounds.get(hx, 0.0) + share
+        else:
+            samples.append((hx, share))
+    for hx, w in digest["text_weights"]:
+        share = 0.25 * (w / total_txt)
+        if not _neutral(hx):
+            samples.append((hx, share))
+    pixel_fallback = digest["drawn_ratio"] >= 0.15 or not samples
+    if pixel_fallback and pixel_palette:
+        for item in pixel_palette:
+            if _neutral(item["hex"]):
+                grounds[item["hex"]] = grounds.get(item["hex"], 0.0) + item["share"]
+            else:
+                samples.append((item["hex"], item["share"]))
+    palette_oklch = pixel_palette
+    if not palette_oklch:
+        merged = {}
+        for hx, w in digest["bg_weights"]:
+            merged[hx] = merged.get(hx, 0.0) + w / total_bg
+        for hx, w in sorted(merged.items(), key=lambda kv: -kv[1])[:8]:
+            L, C, h = hex_oklch(hx)
+            palette_oklch.append({"hex": hx, "oklch": [round(L, 3), round(C, 3), round(h, 1)], "share": round(w, 4)})
+    taste_dna = {
+        "palette_oklch": palette_oklch[:10],
+        "type_scale": digest["type_scale"],
+        "surface_tokens": digest["surface_tokens"],
+        "keyframes": digest["keyframes"],
+        "drawn_ratio": digest["drawn_ratio"],
+        "pixel_fallback": pixel_fallback,
+        "hover_diffs": hover_diffs,
+        "untrusted_source_data": True,
+    }
+    return {"samples": samples, "grounds": grounds, "taste_dna": taste_dna,
+            "grid": grid_path, "picks": pick_results}
+
+
+def web_taste_capture(target, launch_fn=None, *, grid_out=None, picks=(), is_remote=False):
+    """Hardened Playwright capture for URLs (proxy passthrough, consent dismiss, lazy settle, canvas fallback)."""
+    from playwright.sync_api import sync_playwright
+    uri = target if is_remote else Path(target).resolve().as_uri()
+    options = {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1}
+    if is_remote:
+        proxy = _proxy_for_url(uri)
+        if proxy:
+            options["proxy"] = proxy
+    with sync_playwright() as pw:
+        browser = (launch_fn or _default_launch_chromium)(pw)
+        try:
+            context = browser.new_context(**options)
+            try:
+                page = context.new_page()
+                page.goto(uri, wait_until="load", timeout=30000)
+                page.evaluate("document.fonts.ready")
+                return probe_taste_on_page(page, grid_out=grid_out, picks=picks,
+                                           is_remote=is_remote, settle=is_remote)
+            finally:
+                context.close()
+        finally:
+            browser.close()
 
 
 def _neutral(value):
@@ -652,19 +1107,33 @@ def _pptx_samples(path):
     return samples, grounds
 
 
-def extract_source_palette(path):
-    """Semantic hues of an existing deck or page: chromatic colours (OKLCH C >= .035) clustered by hue within 28°,
-    ranked by area-weighted use, top 1-4, plus the neutral ground they sit on."""
-    path = _source_path(path)
-    if path.suffix.lower() == ".pptx":
-        samples, grounds = _pptx_samples(path)
+def extract_source_palette(path, launch_fn=None):
+    """Semantic hues of an existing deck, page, image or URL: chromatic colours (OKLCH C >= .035) clustered by hue
+    within 28°, ranked by area-weighted use, top 1-4, plus the neutral ground they sit on."""
+    src = _source_path(path)
+    extra = {}
+    if isinstance(src, str):
+        captured = web_taste_capture(src, launch_fn=launch_fn, is_remote=True)
+        samples, grounds = captured["samples"], captured["grounds"]
+        label = src
+        extra = {"source_kind": "url", "untrusted_source_data": True,
+                 "drawn_ratio": captured["taste_dna"]["drawn_ratio"],
+                 "pixel_fallback": captured["taste_dna"]["pixel_fallback"]}
+    elif src.suffix.lower() in IMAGE_SUFFIXES:
+        samples, grounds, _ = _image_samples(src)
+        label = src.name
+        extra = {"source_kind": "image"}
+    elif src.suffix.lower() == ".pptx":
+        samples, grounds = _pptx_samples(src)
+        label = src.name
     else:
-        found = _html_samples(path.read_text(encoding="utf-8", errors="replace"))
+        found = _html_samples(src.read_text(encoding="utf-8", errors="replace"))
         samples = [(value, weight) for value, weight, _, _ in found]
         grounds = {}
         for value, weight, is_bg, root in found:
             if is_bg and _neutral(value):
                 grounds[value] = grounds.get(value, 0) + weight + (100 if root else 0)
+        label = src.name
     ground = max(grounds, key=grounds.get) if grounds else "#FFFFFF"
     weights = {}
     for value, weight in samples:
@@ -684,7 +1153,7 @@ def extract_source_palette(path):
         L, C, h = hex_oklch(c["rep"])
         extracted.append({"hex": c["rep"], "oklch": [round(L, 3), round(C, 3), round(h, 1)],
                           "weight_share": round(c["weight"] / total, 3)})
-    return {"file": path.name, "ground": ground, "extracted": extracted}
+    return {"file": label, **extra, "ground": ground, "extracted": extracted}
 
 
 def refine_remaster_hue(h):
@@ -780,15 +1249,15 @@ def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
     return scheme
 
 
-def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, intent=""):
-    """Remaster an existing deck or page: keep its semantic hues (jewel-calibrated), rebuild the ground, surface,
-    anchor and recessed layers as three architectural schemes. No violet or ledger repulsion: the hues are the user's."""
+def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, intent="", launch_fn=None):
+    """Remaster an existing deck, page, image or URL: keep its semantic hues (jewel-calibrated), rebuild the ground,
+    surface, anchor and recessed layers as three architectural schemes. No violet or ledger repulsion."""
     axes = dict(axes or {})
     if not 1 <= count <= 3:
         raise ValueError("--count must be 1, 2 or 3 (schemes A, B, C)")
     if k not in ("auto", 2, 3, 4, "2", "3", "4"):
         raise ValueError("--k must be auto, 2, 3 or 4")
-    source = extract_source_palette(from_path)
+    source = extract_source_palette(from_path, launch_fn=launch_fn)
     extracted, name = source["extracted"], source["file"]
     if k == "auto":
         k = min(4, max(2, len(extracted)))
@@ -930,17 +1399,18 @@ def add_parsers(subs):
     p.add_argument("--k", default="auto", choices=("auto", "2", "3", "4"))
     p.add_argument("--count", type=int, default=3, help="schemes to return: 1-3 (A, B, C)")
     p.add_argument("--anchor", metavar="#HEX", help="brand colour whose OKLCH hue seeds every scheme")
-    p.add_argument("--from", dest="from_path", type=Path, metavar="FILE",
-                   help="existing .pptx or .html whose semantic hues are extracted and remastered into A/B/C architectural schemes")
+    p.add_argument("--from", dest="from_path", type=str, metavar="SOURCE",
+                   help="existing .pptx, .html, image (.png/.jpg/.jpeg/.webp) or http(s) URL whose hues are remastered into A/B/C schemes")
     p.add_argument("--swatch", type=Path, metavar="FILE.html", help="write an offline side-by-side preview")
     p.add_argument("--out", type=Path)
 
 
-def command(args, brief, axes, recent):
+def command(args, brief, axes, recent, launch_fn=None):
     if args.from_path is not None:
         if args.anchor is not None:
             raise ValueError("--from and --anchor are exclusive: --from keeps the source deck's own hues")
-        result = generate_remaster(args.from_path, axes=axes, brief=brief, k=args.k, count=args.count, intent=args.intent)
+        result = generate_remaster(args.from_path, axes=axes, brief=brief, k=args.k, count=args.count,
+                                   intent=args.intent, launch_fn=launch_fn)
         title = args.intent or result["source_palette"]["file"]
     else:
         result = generate(args.intent, axes, brief, args.k, args.count, args.anchor, recent)

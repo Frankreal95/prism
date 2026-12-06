@@ -8,9 +8,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-171717.svg)](pyproject.toml)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20·%20Codex%20·%20Antigravity%20·%20Cursor-171717.svg)](skill/SKILL.md)
-[![Tests: 294 passing](https://img.shields.io/badge/tests-294%20passing-171717.svg)](tests)
+[![Tests: 336 passing](https://img.shields.io/badge/tests-336%20passing-171717.svg)](tests)
 
-**v4.4** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
+**v4.5** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
 
 </div>
 
@@ -18,9 +18,9 @@
   <img src="docs/assets/hero-compare.png" alt="左：紫色渐变 AI 落地页；右：同一组事实经 Prism 重建为暗色决策备忘录" width="100%">
 </p>
 
-| `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` | `294` |
+| `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` | `336` |
 |:---:|:---:|:---:|:---:|:---:|
-| 单次检索占用的上下文（不用整包加载约 288 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） | 回归测试全部通过（`pytest`，v4.4） |
+| 单次检索占用的上下文（不用整包加载约 335 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） | 回归测试全部通过（`pytest`，v4.5） |
 
 ## 为什么模板会拖累前沿模型
 
@@ -30,12 +30,18 @@
 - **材料与读者优先（Material-First + Audience-First）。** 先读原件与委托，把读者动作、必须同看的证据和成功条件写进第二次生成指令，再据此起草。遇到表达难点时可用 `lookup --brief`，只返回材料满足前提的透镜，结果可以为空。
 - **硬边界与软镜像分离。** `verify` 只拦客观错误：事实缺失、对比度低于 4.5:1、溢出、文字重叠或被遮挡、整页位图、点了没反应的按钮、三个视口下横向溢出或不居中、内容要等 JavaScript 才显现或首屏文字静止不透明度低于 0.85。任何一项不过就退出码 1。审美相关的指标（色彩占比、强调色配额、字阶、卡片数）只作为遥测数据返回，由模型对照截图自己判断。
 
-## 双模 OKLCH 色彩引擎（v4.4）
+## 工艺词表、微交互物理与多模态品味摄取（v4.5）
+
+- **场景路由精准工艺词表（`cards/craft-lexicon.yaml`）**：21 条可验证工艺指令，覆盖空间图底、光学排版、感知信号与触觉连续四大族。`lookup` 按媒介、场景轴与 `--track fresh|elevate_in_place` 在 `< 2 KiB` 预算内自动注入最多 6 条 `craft_directives`，且严格禁止将实时交互条款路由到 PPTX 或打印/静态/投影页面。
+- **微交互物理 CSS 与 4 项确定性 DOM 诊断**：`cards/motion.css` 升级阻尼曲线（`--p-ease-out`、`--prism-spring`、`--prism-snap`）、按压反馈 `scale(0.97)`、`@media (hover: hover)` 保护、浮层 `overscroll-behavior: contain` 与切主题单帧 `.p-no-transition` 锁。`diagnose` 新增四项可豁免诊断：`D-font-fallback`（栈感知中英探针 + `document.fonts` 错误检测，避免三平台 CJK 字体栈误报，major）、`D-placeholder-box`（拦截灰框占位，硬豁免虚线退避槽与 `aria-hidden="true"`，major）、`D-transition-all`（仅当 `transitionDuration > 0` 触发，minor）与 `D-overlay-overscroll`（实时页可滚浮层缺 `overscroll-behavior: contain`，minor）。
+- **多模态 `palette --from` 与 `deconstruct --grid/--pick`**：`palette --from` 扩展支持 `.pptx`、`.html`/`.htm`、图片（`.png`/`.jpg`/`.jpeg`/`.webp`，纯 Pillow `< 15 ms` OKLab k-means）与 `http(s)://` 网址（Playwright 四重加固：代理透传、多语种 Cookie 横幅消噪 + 懒加载唤醒、Canvas/Video `drawn >= 15%` 截图采样回退、外部文本 `untrusted_source_data` 隔离）。`deconstruct` 新增 `--grid out.png`（洋红像素坐标网）、可重复 `--pick x,y`（3×3 均值取色）与紧凑 Taste DNA JSON（`palette_oklch`、字符加权 `type_scale`、`surface_tokens`、真假 `keyframes` 分离与 hover 差分）。
+
+## 双模 OKLCH 色彩引擎（v4.4–v4.5）
 
 `palette` 现在有两种入口，共用同一个求解器和同一套保证（对比度、明度阶、色盲区分度）：
 
 - **新建模式：`palette --intent "<主题>"`**，用于 0→1 新作。按主题、读者动作和场景轴定种子色相，再解出 A/B/C 三套方案（详见下文）。
-- **重制模式：`palette --from <deck.pptx|page.html>`**，用于已有成熟稿。它提取原稿的语义色相并保留每个颜色的业务含义，校准为通过 WCAG 验证的珠宝色，再搭出四层建筑式色彩系统：`ground` 底色 / `surface` 卡面 / `anchor-dark` 压舱色（页眉与结论带）/ `recessed` 退避槽（凹槽与次级泳道）。输出额外附 `source_palette`，以及 `--p-anchor-dark`、`--p-recessed` 两个变量；`--swatch` 把原稿色与 A/B/C 并排展示。`--from` 与 `--anchor` 互斥。
+- **重制模式：`palette --from <deck.pptx|page.html|img|url>`**，用于已有成熟稿或参考图/网页。它提取来源的语义色相并保留每个颜色的业务含义，校准为通过 WCAG 验证的珠宝色，再搭出四层建筑式色彩系统：`ground` 底色 / `surface` 卡面 / `anchor-dark` 压舱色（页眉与结论带）/ `recessed` 退避槽（凹槽与次级泳道）。输出额外附 `source_palette`，以及 `--p-anchor-dark`、`--p-recessed` 两个变量；`--swatch` 把原稿色与 A/B/C 并排展示。`--from` 与 `--anchor` 互斥。
 
 ## Track E · 建筑式原位升维（v4.3–v4.4）
 
@@ -174,14 +180,14 @@ python3 -m pip install python-pptx "Pillow>=10.1" PyYAML playwright jsonschema &
 ```bash
 python3 skill/scripts/prism.py extract-ir  deck.pptx --out ir.json        # 锁定标题、指标与事实元组（.pptx/.html/.md/.txt）
 python3 skill/scripts/prism.py lookup      --surface ppt --intent "kpi trend" --brand keynote-signal   # 前 3 个透镜，< 2 KiB JSON
-python3 skill/scripts/prism.py deconstruct page.html                       # 实测色块、字色、留白与字号
+python3 skill/scripts/prism.py deconstruct ref.png --grid grid.png --pick 120,80   # Taste DNA、洋红刻度网与 3x3 取色（.pptx/.html/图/URL）
 python3 skill/scripts/prism.py verify      out.pptx --facts facts.json --brand keynote-signal          # 硬闸门，不过则退出码 1
 python3 skill/scripts/prism.py lookup      --surface ppt --axes "audience=exec,task=decide,medium=projector"   # 场景因果模式，恒 < 2048 B
-python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # 单条完整因果记录
-python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --intent "balance change"
+python3 skill/scripts/prism.py lookup      --explain focal-isolation                                   # 单条完整因果或工艺记录
+python3 skill/scripts/prism.py lookup      --surface ppt --brief brief.json --track elevate_in_place --intent "balance change"
 python3 skill/scripts/prism.py diagnose    out.pptx --brief brief.json --out diagnosis.json            # 一次测量同时完成硬检查与场景诊断
 python3 skill/scripts/prism.py palette     --brief brief.json --swatch swatch.html [--k auto|2|3|4] [--anchor "#0F766E"]   # A/B/C 色系
-python3 skill/scripts/prism.py palette     --from deck.pptx --swatch swatch.html   # 成熟稿重制色系
+python3 skill/scripts/prism.py palette     --from <deck.pptx|page.html|ref.png|https://...> --swatch swatch.html   # 提取来源/参考色重制
 python3 skill/scripts/prism.py env                                         # 依赖、宿主、生图路由
 python3 skill/scripts/prism.py pref        set image_provider local-image  # host | local-image | licensed | unset
 python3 skill/scripts/prism.py ledger      add out.html --project q3 --mode Persuade                    # 记录本地视觉指纹
@@ -196,17 +202,17 @@ PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `
 |---|---|---|
 | `extract-ir` | `.pptx`、`.html`、`.md`、`.txt` | 标题、要点、指标词元、事实元组 |
 | `lookup` | `--surface ppt\|html`、`--intent`、`--flags`、`--brand` | 前 3 个透镜 + 品牌规则，紧凑 JSON |
-| `deconstruct` | `.pptx`、`.html` 或设计系统目录 | 色彩占比、字体、留白、容器数 |
+| `deconstruct` | `.pptx`、`.html`、图片（`.png`/`.jpg`/`.webp`）、`http(s)` 网址或设计系统目录；可选 `--grid OUT.png`、`--pick X,Y` | 色彩占比、字体、留白、容器数、Taste DNA JSON（`palette_oklch`、`type_scale`、`surface_tokens`、`keyframes`、`hover_diffs`），可选洋红坐标网与 3×3 像素取色 |
 | `verify` | `.pptx` 或 `.html`、`--facts`、`--brand`、`--medium`、HTML 的 `--query` | 硬边界与遥测。打印 HTML 可指定 `--medium print`。 |
-| `lookup --axes` 或 `--brief` | 场景轴及可选的意图、标志与品牌，brief 可声明透镜前提的正面证据 | 最多展开 3 条机制，返回 0–2 张透镜、品牌摘要和全部适用裁定。UTF-8 含换行小于 2048 字节。 |
-| `lookup --explain` | 机制 id、`R1`–`R6`、`D-*`、`R-*`、`hard:<检查名>`、透镜卡 id 或 `brand:<名>` | 单条完整记录（透镜卡含 `skeleton`） |
-| `diagnose` | `.pptx` 或 `.html`、`--brief`、`--axes`、`--facts`、`--assets`、`--brand`、`--viewports WxH[,WxH…]`、`--query`、`--locale-currency`、可重复的 `--waive ID:理由` | 返回所有硬失败、未豁免的发现和豁免理由。硬检查失败时退出码为 1，豁免 `R-*` 须写至少 24 字符的具体理由。 |
+| `lookup --axes` 或 `--brief` | 场景轴及可选的 `--track fresh\|elevate_in_place`、意图、标志与品牌，brief 可声明透镜前提的正面证据 | 最多展开 3 条机制，返回 0–2 张透镜、最多 6 条 `craft_directives`、品牌摘要和全部适用裁定。UTF-8 含换行小于 2048 字节。 |
+| `lookup --explain` | 机制 id、工艺 id、`R1`–`R6`、`D-*`、`R-*`、`hard:<检查名>`、透镜卡 id 或 `brand:<名>` | 单条完整记录（透镜卡含 `skeleton`，工艺词条含 `observable_gate`） |
+| `diagnose` | `.pptx` 或 `.html`、`--brief`、`--axes`、`--facts`、`--assets`、`--brand`、`--viewports WxH[,WxH…]`、`--query`、`--locale-currency`、可重复的 `--waive ID:理由` | 返回所有硬失败、未豁免的发现（含 `D-font-fallback`、`D-placeholder-box`、`D-transition-all`、`D-overlay-overscroll`）和豁免理由。硬检查失败时退出码为 1，豁免 `R-*` 须写至少 24 字符的具体理由。 |
 | `inspect` | `.html` 或 `.pptx`、`--brief`、`--out-dir`，或 `--scores FILE` | 离线渲染接触表（含 480px 三秒缩略图）、每页空白率与字数、审阅提示与评分 schema。评分须带页码格子证据、`preserve` 与 `disposition`；最多两轮；只有盲审 `ship` 且 ≥ 42/50 才得 `independent_pass`。 |
 | `env` | — | 依赖（Python 包、Chromium、LibreOffice、Poppler、Node）、识别到的宿主、生图技能、`image_route`、水印提醒。 |
 | `pref` | `list [--scope]`、`set KEY VALUE`、`unset KEY`、`add TEXT --scope S [--evidence]` | 设置存 `~/.prism/preferences.json`，带范围的偏好存 `~/.prism/preferences.jsonl`。 |
 | `ledger` | `add FILE.html [--project] [--mode]`、`list [--last 8]`、`check FILE.html [--last 3]` | 指纹（底色家族、调色板、标题字体、32×20 边缘骨架）存 `~/.prism/ledger.jsonl`。 |
 | `compare` | 两个或以上 `.html` | 两两给出 OKLab 色距与骨架相关系数，以及 `is_reskin` / `is_clone`。 |
-| `palette` | `--brief`、`--axes`、`--intent`、`--k auto\|2\|3\|4`、`--count 1–3`、`--anchor #HEX`、`--from FILE.pptx\|.html`、`--swatch FILE.html`、`--out` | A/B/C 方案：底色、卡片、正文、注释、细线、焦点色，每个色相的 hex/洗色/实底字色/对比度/OKLCH，`css_vars`，账本排斥说明与 `brief_hint.palette_k`。`--from`（与 `--anchor` 互斥）提取原稿语义色、校准为珠宝色阶，另给 `source_palette` 与压舱/退避层，色卡并排对照原稿。仅用标准库；`--from` 读 `.pptx` 时需 python-pptx。 |
+| `palette` | `--brief`、`--axes`、`--intent`、`--k auto\|2\|3\|4`、`--count 1–3`、`--anchor #HEX`、`--from <pptx\|html\|img\|url>`、`--swatch FILE.html`、`--out` | A/B/C 方案：底色、卡片、正文、注释、细线、焦点色，每个色相的 hex/洗色/实底字色/对比度/OKLCH，`css_vars`，账本排斥说明与 `brief_hint.palette_k`。`--from`（与 `--anchor` 互斥）从 `.pptx`、`.html`、图片（Pillow OKLab k-means）或网址（加固 Playwright）提取语义色并重制，另给 `source_palette` 与压舱/退避层。 |
 
 本机状态存放在 `~/.prism/`（可用 `PRISM_HOME` 改到技能目录之外），不进仓库。
 
@@ -214,7 +220,7 @@ Brief 包含 `reader`、`axes`、`evidence`、`facts`、`unknowns`。其中事�
 
 内置品牌包：`editorial-research`（研究机构白纸 + 钴蓝）、`obsidian-precision`（近黑底 + 单一天蓝强调）、`keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 yaml 即可。
 
-**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。约 288 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.4 为 288,306 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.4 未改动这条检索路径。测试数来自 `python3 -B -m pytest -q -p no:cacheprovider`（v4.4 为 294 passed）。
+**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（< 2048 字节）。约 335 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.5 为 335,729 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.5 始终保持 `< 2 KiB`。测试数来自 `python3 -B -m pytest -q -p no:cacheprovider`（v4.5 为 336 passed）。
 
 ## 许可证
 

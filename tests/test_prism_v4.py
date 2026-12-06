@@ -164,12 +164,16 @@ def test_perceptual_metrics_and_strict_thresholds(monkeypatch):
 
 def test_hint_loses_to_mechanisms_and_handles_utf8_history(state, monkeypatch):
     bare = engine.lookup_axes("html", {"task": "scan"})
+    core = {k: v for k, v in bare.items() if k != "craft_directives"}
     state.mkdir()
     (state / "ledger.jsonl").write_text((json.dumps({"bg_class": "陶"*80}, ensure_ascii=False) + "\n") * 3)
     note = ledger.avoid_recent(state)
     assert note and len(note.encode()) <= 120
-    monkeypatch.setattr(engine, "WIRE_LIMIT", engine.wire_size(bare))
-    assert engine.lookup_axes("html", {"task": "scan"}) == bare
+    monkeypatch.setattr(engine, "WIRE_LIMIT", engine.wire_size(core))
+    assert engine.lookup_axes("html", {"task": "scan"}) == core
+    core_hinted = {**core, "avoid_recent": note}
+    monkeypatch.setattr(engine, "WIRE_LIMIT", engine.wire_size(core_hinted))
+    assert engine.lookup_axes("html", {"task": "scan"}) == core_hinted
     hinted = {**bare, "avoid_recent": note}
     monkeypatch.setattr(engine, "WIRE_LIMIT", engine.wire_size(hinted))
     assert engine.lookup_axes("html", {"task": "scan"}) == hinted

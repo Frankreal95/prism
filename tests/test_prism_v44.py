@@ -228,4 +228,4 @@ def test_skill_documents_remaster():
     skill = ROOT / "skill/SKILL.md"
     assert skill.stat().st_size <= 12288
     content = skill.read_text(encoding="utf-8")
-    assert "v4.4" in content and "--from" in content
+    assert any(v in content for v in ("v4.4", "v4.5")) and "--from" in content
