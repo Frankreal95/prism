@@ -85,6 +85,10 @@
     "hidden_at_rest": {
       "passed": true,
       "issues": []
+    },
+    "sticky_seam": {
+      "passed": true,
+      "issues": []
     }
   },
   "aesthetic_telemetry": {

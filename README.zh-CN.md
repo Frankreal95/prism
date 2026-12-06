@@ -9,7 +9,7 @@
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-171717.svg)](pyproject.toml)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20·%20Codex%20·%20Antigravity%20·%20Cursor-171717.svg)](skill/SKILL.md)
 
-**v4.1** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
+**v4.2** · [English](README.md) · **简体中文** · [交互式前后对比页](docs/index.html)
 
 </div>
 
@@ -19,7 +19,7 @@
 
 | `< 2 KiB` | `1.09 ms` | `0% → 100%` | `100%` |
 |:---:|:---:|:---:|:---:|
-| 单次检索占用的上下文（不用整包加载约 240 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
+| 单次检索占用的上下文（不用整包加载约 270 KB 技能语料） | 冷启动检索中位数（n=25），热调用 0.02 ms | 3 个案例的硬边界通过率（0/3 → 3/3） | 原生可编辑 PPTX（0 张整页位图）与真交互 HTML（0 个死控件） |
 
 ## 为什么模板会拖累前沿模型
 
@@ -29,13 +29,25 @@
 - **材料与读者优先（Material-First + Audience-First）。** 先读原件与委托，把读者动作、必须同看的证据和成功条件写进第二次生成指令，再据此起草。遇到表达难点时可用 `lookup --brief`，只返回材料满足前提的透镜，结果可以为空。
 - **硬边界与软镜像分离。** `verify` 只拦客观错误：事实缺失、对比度低于 4.5:1、溢出、文字重叠或被遮挡、整页位图、点了没反应的按钮、三个视口下横向溢出或不居中、内容要等 JavaScript 才显现或首屏文字静止不透明度低于 0.85。任何一项不过就退出码 1。审美相关的指标（色彩占比、强调色配额、字阶、卡片数）只作为遥测数据返回，由模型对照截图自己判断。
 
-## v4.1 新变化：动态多色系
+## v4.2 的 HTML 检查
+
+`diagnose` 和 `verify` 会把 `--query` 追加到 HTML 路径已有的查询参数后。下面的命令会检查网格视图的第二个标签页。可选的币种映射只在网页标题和主标题合计指向一个已配置地区时生效。
+
+```sh
+python3 skill/scripts/prism.py diagnose 'out.html?view=grid' --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
+```
+
+- 长页滚到中段时，`B-sticky-seam` 会报告相邻吸顶栏或固定栏之间 1–16 px 的缝隙，并给出两个元素、坐标和滚动位置。检查后回到页首操作控件。Track R 在 `diagnose` 后必须实看同一页面状态的首屏和中段两张视口截图。
+- `B-geometry` 根据各层滚动容器裁剪后的可见文字检测碰撞。`B-liveness` 跳过明确禁用的控件。
+- 三项可豁免的 minor 诊断分别检查面板下方还有内容却缺渐隐提示（`D-scroll-clip`）、顶部 160 px 的控件出现超过三组高彩度色相（`D-chrome-chroma`）、相邻数字重复或币种与标题地区不符（`D-copy-hygiene`）。卡片混用超过三档正圆角也会触发 `R-nested-card`。
+
+## v4.1 的动态多色系
 
 `prism.py palette` 每次按题目现算三套色系，不复用固定模板：**A** 浅底互补对撞（默认推荐），**B** 带主色相的纸底，用一对邻近色加一枚对比宝石色，**C** 深墨舞台（打印与投影改为脆白底）。它根据主题、读者动作和场景轴自动选色数：2 色按 70:30，3 色按 60:25:15，4 色等分并给每色配 ● ▲ ■ ◆ 形状标记。纯标准库的 OKLCH 求解器保证正文 ≥ 10.5:1、注释 ≥ 4.8:1，每个通道色对底色与卡片 ≥ 4.5:1。2–3 色时明度差 ≥ 0.06。模拟红色盲与绿色盲并裁剪、量化为显示器实际呈现的 8-bit sRGB 后，任意两色的 OKLab 色差仍 ≥ 0.06。没给品牌锚色时，它避开默认紫靛区间，并排开账本最近 3 条用过的色相。`--swatch` 生成离线 A/B/C 并排预览页。每套方案都附 `--p-*` CSS 变量（角色色、tint、`-fill-ink` 与 `--p-focal`），色卡图表也只通过变量上色，所以 `recolor B` 只换变量，不用重建。brief 写 `palette_k` 后，`D-hue-noise` 阈值放宽为 `max(3, k+2)`。
 
 v4.1 还有两项改动。`B-hidden-at-rest` 现在也拦首屏 `h1`–`h3` 及 `main`/`article`/`section` 段落静止时不透明度低于 0.85 的情况；首屏指与完整视口有交集，屏外轮播项不算。盲审提示对 Read / Operate 完整报告按“结论 → 机制 → 证据 → 影响 → 边界”五环读者测试给 `narrative` 打分，封面与单张宣传页不机械套用，同时标出 `100vh` 撑出的空白和跨页断开的图。
 
-[`skill/SKILL.md`](skill/SKILL.md)（不到 11.5 KB）把每个任务过一遍六个节点，小改可以跳过大部分。
+技能指南控制在 12 KiB 内，涵盖分诊、构建与审阅。小改可以跳过大部分步骤。[技能指南](skill/SKILL.md)
 
 | 节点 | 做什么 | 对应命令 |
 |---|---|---|
@@ -43,7 +55,7 @@ v4.1 还有两项改动。`B-hidden-at-rest` 现在也拦首屏 `h1`–`h3` 及 
 | **1 · 盘点** | 门控双通道改写：对内写专业 brief，对用户只说人话。`palette --swatch` 出 A/B/C 三套色系。只有同时满足四个条件才发 1 张零黑话选择卡并标 `[推荐: 1A]`：0→1 新作、无品牌参考、用户没说“直接做”、宿主能等回复；否则 0 提问。开头 4 行设计契约和表面模式（`Persuade` · `Operate` · `Read` · `Experience`）决定审美野心尺度。 | `palette` |
 | **2 · 骨架先行** | 先从材料起原创骨架，再按需做 `< 2 KiB` 因果检索（可以 0 透镜）。最近 3 次 HTML 交付落在同一底色家族时，本地指纹账本让检索多返回 1 行 `avoid_recent`。 | `lookup`、`ledger` |
 | **3 · 构建** | 原生 PPTX 对象且每个文字 run 声明中西文字体；HTML 用真控件；颜色绑定 `--p-*`；正文答全读者 5 问；禁 `100vh` 撑空白；按证据需要选图。 | — |
-| **4 · 机械安检** | 7 项不可豁免硬边界（`B-*`）+ 9 项可豁免的 2026 AI 味反射检查（`R-*`）+ 场景诊断（`D-*`）。豁免 `R-*` 须写至少 24 字符的具体理由。 | `diagnose`、`verify` |
+| **4 · 机械安检** | 8 项不可豁免的硬边界（`B-*`）、9 项可豁免的 AI 味反射检查（`R-*`）及场景诊断（`D-*`）。豁免 `R-*` 须写至少 24 字符的具体理由。 | `diagnose`、`verify` |
 | **5 · 独立盲审** | 接触表带 480px 三秒缩略图与 A1–H6 网格，换牌测试，必填 `preserve` 保留锁，四态裁决 `ship` · `fix` · `rebuild` · `recapture`。 | `inspect` |
 | **6 · 结果先行交付** | 首行给可打开的结果，接着如实写 How it went 与未知边界，末尾最多 3 条“接下来可以做”（如 `recolor B`），第 1 条标 `[推荐]`。 | `pref add`、`ledger add` |
 
@@ -58,7 +70,7 @@ v4.1 还有两项改动。`B-hidden-at-rest` 现在也拦首屏 `h1`–`h3` 及 
 |---|---|---|---|
 | **咨询顾问与分析师** | `用 prism 把 q3-board.pptx 重排成高管级 deck，所有数字一个不能丢，保持原生可编辑，品牌用 keynote-signal。` | 灰字配灰底，对比度不到 4.5:1；整页罗列要点；截图直接糊成整页 | 对比度违规 **8 → 0**；原生对象 **26 → 50**；整页位图 0 张 |
 | **创业者与独立开发者** | `用 prism 把这个融资落地页改成投资人能自己调参数的决策推演台，品牌用 obsidian-precision。` | 紫色渐变、emoji 功能卡；筛选按钮和 CTA 点了没反应 | 死控件组 **3/3 → 0/7**；高饱和紫色像素占比 **64.2% → 0%** |
-| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KiB（对比约 240 KB）**；冷启动 **1.09 ms**；任一项不过就退出码 1 |
+| **多智能体搭建者** | `交付前用 prism verify 带 facts.json 检查产物，所有未通过的硬边界都修完再交。` | 整本设计规范塞进上下文；评审只会说“看着还行”，没有退出码 | 检索上下文 **< 2 KiB（对比约 270 KB）**；冷启动 **1.09 ms**；任一项不过就退出码 1 |
 | **品牌团队** | `用 prism 加载我们的品牌 yaml，强调色只用来标状态并守住面积配额，最后报告 brand_accent_share。` | 品牌色要么完全缺席，要么铺满背景，什么都不突出 | 案例 1 品牌强调色占比 **0% → 2.29%**，在 keynote-signal 的 ≤ 10% 配额内 |
 
 ## 三个案例：改造前后对比
@@ -164,10 +176,10 @@ PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `
 | `extract-ir` | `.pptx`、`.html`、`.md`、`.txt` | 标题、要点、指标词元、事实元组 |
 | `lookup` | `--surface ppt\|html`、`--intent`、`--flags`、`--brand` | 前 3 个透镜 + 品牌规则，紧凑 JSON |
 | `deconstruct` | `.pptx`、`.html` 或设计系统目录 | 色彩占比、字体、留白、容器数 |
-| `verify` | `.pptx` 或 `.html`、`--facts`、`--brand`、`--medium` | 硬边界与遥测。打印 HTML 可指定 `--medium print`。 |
+| `verify` | `.pptx` 或 `.html`、`--facts`、`--brand`、`--medium`、HTML 的 `--query` | 硬边界与遥测。打印 HTML 可指定 `--medium print`。 |
 | `lookup --axes` 或 `--brief` | 场景轴及可选的意图、标志与品牌，brief 可声明透镜前提的正面证据 | 最多展开 3 条机制，返回 0–2 张透镜、品牌摘要和全部适用裁定。UTF-8 含换行小于 2048 字节。 |
 | `lookup --explain` | 机制 id、`R1`–`R6`、`D-*`、`R-*`、`hard:<检查名>`、透镜卡 id 或 `brand:<名>` | 单条完整记录（透镜卡含 `skeleton`） |
-| `diagnose` | `.pptx` 或 `.html`、`--brief`、`--axes`、`--facts`、`--assets`、`--brand`、`--viewports WxH[,WxH…]`、`--waive ID:理由`（可重复） | 完整保留硬失败、未豁免的 `D-*`/`R-*` 发现与豁免理由。`B-*` 不可豁免，`R-*` 理由须 ≥ 24 字符且具体。硬检查失败时退出码为 1。 |
+| `diagnose` | `.pptx` 或 `.html`、`--brief`、`--axes`、`--facts`、`--assets`、`--brand`、`--viewports WxH[,WxH…]`、`--query`、`--locale-currency`、可重复的 `--waive ID:理由` | 返回所有硬失败、未豁免的发现和豁免理由。硬检查失败时退出码为 1，豁免 `R-*` 须写至少 24 字符的具体理由。 |
 | `inspect` | `.html` 或 `.pptx`、`--brief`、`--out-dir`，或 `--scores FILE` | 离线渲染接触表（含 480px 三秒缩略图）、每页空白率与字数、审阅提示与评分 schema。评分须带页码格子证据、`preserve` 与 `disposition`；最多两轮；只有盲审 `ship` 且 ≥ 42/50 才得 `independent_pass`。 |
 | `env` | — | 依赖（Python 包、Chromium、LibreOffice、Poppler、Node）、识别到的宿主、生图技能、`image_route`、水印提醒。 |
 | `pref` | `list [--scope]`、`set KEY VALUE`、`unset KEY`、`add TEXT --scope S [--evidence]` | 设置存 `~/.prism/preferences.json`，带范围的偏好存 `~/.prism/preferences.jsonl`。 |
@@ -181,7 +193,7 @@ Brief 包含 `reader`、`axes`、`evidence`、`facts`、`unknowns`。其中事�
 
 内置品牌包：`editorial-research`（研究机构白纸 + 钴蓝）、`obsidian-precision`（近黑底 + 单一天蓝强调）、`keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 yaml 即可。
 
-**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。约 240 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.1 为 241,109 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.1 未改动这条检索路径。
+**复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（1,883 字节）。约 270 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.2 为 268,256 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.2 未改动这条检索路径。
 
 ## 许可证
 

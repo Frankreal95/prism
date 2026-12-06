@@ -1,5 +1,8 @@
 async assets => {
   const visible = e => e.checkVisibility({opacityProperty:true,visibilityProperty:true});
+  // Match the text walker in DOM_SCAN: a display:contents node can own painted text without a box.
+  const textVisible = e => visible(e) || (getComputedStyle(e).display==='contents' &&
+    getComputedStyle(e).visibility==='visible' && e.parentElement && textVisible(e.parentElement));
   const docWidth = document.documentElement.scrollWidth, docHeight = document.documentElement.scrollHeight;
   function box(r) {
     return [r.left+scrollX, r.top+scrollY, r.right+scrollX, r.bottom+scrollY];
@@ -27,7 +30,7 @@ async assets => {
     let node;
     while (node=walker.nextNode()) {
       const e = node.parentElement;
-      if (e.closest("script,style,template,title,desc,defs") || !visible(e)) continue;
+      if (e.closest("script,style,template,title,desc,defs") || !textVisible(e)) continue;
       const ink = getComputedStyle(e).webkitTextFillColor;
       if (!hasInk(ink)) continue;
       const range = document.createRange(); range.selectNodeContents(node);
@@ -74,7 +77,7 @@ async assets => {
   let node, index=0;
   while (node=walker.nextNode()) {
     const e=node.parentElement, text=node.textContent.trim();
-    if (!text || !visible(e) || e.closest("script,style,template,defs,title,desc")) continue;
+    if (!text || !textVisible(e) || e.closest("script,style,template,defs,title,desc")) continue;
     const svg = !!e.closest("svg");
     if (svg && !e.closest("text")) continue;
     const range=document.createRange(); range.selectNodeContents(node);

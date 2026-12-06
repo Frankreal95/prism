@@ -1,11 +1,11 @@
 ---
 name: prism
-description: "棱镜设计引擎（Prism）v4.1。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML：分诊改动粒度，动态生成多色系，机械安检硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
+description: "棱镜设计引擎（Prism）v4.2。从原材料和读者任务推导原生可编辑 PPT 或真交互 HTML，生成多色系，检查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
 ---
 
-# Prism（棱镜）v4.1 · Amplifier, Never a Cage
+# Prism（棱镜）v4.2 · Amplifier, Never a Cage
 
-硬边界只有七项（Node 4）；其余取舍依次服从用户要求、品牌、读者任务与交付媒介。可融合、重构或推翻任何透镜，写明理由即可。
+八项硬边界见 Node 4。其余取舍依次服从用户要求、品牌、读者任务与交付媒介。可融合、重构或推翻任何透镜，写明理由即可。
 
 `prism.py` 指 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=本技能目录），输出 JSON，依赖缺什么看 `env`。状态存 `~/.prism/`（`PRISM_HOME` 可改）。
 
@@ -16,7 +16,7 @@ description: "棱镜设计引擎（Prism）v4.1。从原材料和读者任务推
 | **S 外科微调** | 点名局部或精修动词 | 跳过开题与 `lookup`，保住原设计系统，只复验受影响区 |
 | **M 标准构建** | 默认 | Node 1→6 全链路 |
 | **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做全 |
-| **R 只读审片** | 体检、评审 | 只跑 `diagnose`/`inspect` 给证据与裁决，不改源 |
+| **R 只读审片** | 体检、评审 | 跑 `diagnose` 后，同一查询状态的滚动 HTML 必须实看首屏和中段两张视口截图，核对吸顶栏、文字和面板下沿，再做 `inspect`。长页中段取文档高度的 40%，最多滚到底。单屏注明无滚动范围 |
 
 精修动词：`bolder`（放大反差）、`quieter`（收敛装饰）、`distill`（减字删容器）、`recast`（换主角形态或叙事）、`recolor <A|B|C>`（只换 `--p-*` 切色系，零重建）、`adapt <pptx|html|print|social>`。
 
@@ -93,14 +93,15 @@ prism.py compare a.html b.html c.html                          # Track X 两两�
 
 ```bash
 prism.py diagnose out.html --brief brief.json [--assets assets.json] [--viewports 1440x900,1920x1080,1512x982] --out diagnosis.json
+prism.py diagnose 'out.html?view=grid' --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
 prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
 ```
 
-**硬边界（不可豁免，失败退出码 1）**：`B-facts` 页面与备注事实覆盖｜`B-contrast` 正文 4.5:1、大字 3:1、压图字实测｜`B-geometry` 溢出、碰撞、文字被遮挡｜`B-liveness` PPTX 原生对象、HTML 控件真实变化｜`B-viewport` 三视口无横溢且居中｜`B-assets` 署名、示意图注、无占位｜`B-hidden-at-rest` 内容默认 `opacity:0`，或首屏标题/正文静止不透明度 <0.85。
+**硬边界（不可豁免，失败退出码 1）**：`B-facts` 页面与备注事实覆盖｜`B-contrast` 正文 4.5:1、大字 3:1、压图字实测｜`B-geometry` 溢出、遮挡，碰撞按祖先滚动区裁剪后的可见文字测量｜`B-liveness` PPTX 原生对象、HTML 可用控件真实变化，跳过明确禁用态｜`B-viewport` 三视口无横溢且居中｜`B-sticky-seam` 非打印长页中段相邻吸顶或固定栏间留 1–16px 缝隙｜`B-assets` 署名、示意图注、无占位｜`B-hidden-at-rest` 内容默认透明，或首屏标题/正文静止不透明度 <0.85。
 
-**AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距大写眉标｜`R-template-punct` 中点串、尾箭头、装饰圆点｜`R-accent-word` 标题单词换色/斜体｜`R-nonseq-num` 非步骤 01/02/03｜`R-nested-card` 卡套卡或同款卡 ≥6｜`R-crowded-head` 标题贴上一区块｜`R-mono-costume` 非代码用等宽｜`R-claude-default` 无品牌落入暖纸+衬线+陶土｜`R-sibling-clone` 与账本近 3 条色骨皆同。
+**AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距大写眉标｜`R-template-punct` 中点串、尾箭头、装饰圆点｜`R-accent-word` 标题单词换色/斜体｜`R-nonseq-num` 非步骤 01/02/03｜`R-nested-card` 卡套卡、同款卡 ≥6 或正圆角混用超过 3 档｜`R-crowded-head` 标题贴上一区块｜`R-mono-costume` 非代码用等宽｜`R-claude-default` 无品牌落入暖纸+衬线+陶土｜`R-sibling-clone` 与账本近 3 条色骨皆同。
 
-**场景诊断 `D-*`**：按轴触发，给实测值、影响、修法与置信度；含 `D-motion`、`D-cjk-fonts`。brief 带 `palette_k` 时 `D-hue-noise` 阈值放宽为 `max(3, k+2)`。
+**诊断**：`D-motion`、`D-cjk-fonts` 为 major。HTML 的 minor 含 `D-scroll-clip`（面板下方有内容却缺渐隐）、`D-chrome-chroma`（顶部 160px 内超过 3 组高彩度控件色）、`D-copy-hygiene`（同一文本节点数字重复，或标题锁定单一地区后出现异地币种）。`--locale-currency` 自定义地区和币种。`--query` 接在路径已有查询之后。brief 带 `palette_k` 时 `D-hue-noise` 阈值为 `max(3, k+2)`。
 
 - `--waive ID:理由` 可重复。`R-*` 理由须 ≥24 字符、含实词、不同规则不复用；`B-*` 一律拒绝。
 - 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"`；支持 `value`/`text`/`must_include`（可含 `{"regex":"…"}`）。static/print/projector 的控件记为不适用。

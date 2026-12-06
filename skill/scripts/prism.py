@@ -5,6 +5,7 @@ import colorsys
 import importlib.util
 import json
 import math
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -75,19 +76,26 @@ STATIC_MEDIA = ("static", "print", "projector")
 WIRE_LIMIT = 2046  # at most 2047 UTF-8 bytes including the CLI newline
 BOUNDARY = {"contrast_floor": "B-contrast", "fact_coverage": "B-facts", "geometry_integrity": "B-geometry",
             "editability_or_liveness": "B-liveness", "viewport_fit": "B-viewport",
-            "hidden_at_rest": "B-hidden-at-rest", "assets": "B-assets"}
+            "hidden_at_rest": "B-hidden-at-rest", "sticky_seam": "B-sticky-seam", "assets": "B-assets"}
 SAFETY_RULES = {
-    "D-motion": ("motion", "Animation can run for a reader who requests reduced motion.",
+    "D-motion": ("motion", "major", "accessibility", "Animation can run for a reader who requests reduced motion.",
                  "Enable animation only for no-preference and reset it for print."),
-    "D-cjk-fonts": ("font_issues", "A missing face can change glyphs and line breaks on another platform.",
+    "D-cjk-fonts": ("font_issues", "major", "accessibility", "A missing face can change glyphs and line breaks on another platform.",
                     "Provide macOS, Windows and Linux CJK faces before a generic family. Declare both Latin and East Asian faces on each PPTX run."),
+    "D-scroll-clip": ("scroll_clip", "minor", "scroll-affordance", "More content lies below a scrollable panel's visible edge.",
+                      "Add a bottom fade while more content is available."),
+    "D-chrome-chroma": ("chrome_chroma", "minor", "color-hierarchy", "Several vivid hues compete for attention in the top controls.",
+                        "Group related controls under a shared hue and reserve accents for distinct states."),
+    "D-copy-hygiene": ("copy_hygiene", "minor", "copy-accuracy", "A repeated number or unexpected currency makes the value ambiguous.",
+                       "Check the highlighted text against its source and the locale named in the heading."),
 }
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
     "R-template-punct": ("Repeated decorative punctuation distracts from navigation.", "Keep separators and symbols that distinguish meaningful actions."),
     "R-accent-word": ("A styled fragment can draw attention away from the headline's claim.", "Give emphasis to the evidence the reader needs."),
     "R-nonseq-num": ("Isolated numbers imply an order the content does not explain.", "Name the groups or display their actual sequence."),
-    "R-nested-card": ("Repeated frames give unrelated content equal weight.", "Use spacing or a shared alignment to group the evidence."),
+    "R-nested-card": ("Nested frames, repeated cards or more than three border-radius tiers obscure grouping.",
+                      "Group related evidence with spacing and use consistent corner radii."),
     "R-crowded-head": ("The heading sits closer to the preceding group than its own content.", "Increase the gap above or reduce the gap below."),
     "R-mono-costume": ("Short prose labels borrow the visual voice of code.", "Reserve the data face for text that needs it."),
     "R-claude-default": ("The unbranded paper, serif and warm accent combination is a recurring default.", "Choose a ground, display face or accent specific to the material."),
@@ -347,8 +355,9 @@ def explain(rule_id):
         harm, fix = REFLEX_RULES[rule_id]
         return dict(kind="reflex", id=rule_id, harm=harm, fix=fix, waivable=True)
     if rule_id in SAFETY_RULES:
-        metric, harm, fix = SAFETY_RULES[rule_id]
-        return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, confidence="measured", severity="major")
+        metric, severity, mechanism, harm, fix = SAFETY_RULES[rule_id]
+        return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, mechanism=mechanism,
+                    confidence="measured", severity=severity, waivable=True)
     if rule_id == "hard:assets":
         return dict(kind="boundary", id=rule_id, finding="B-assets", waivable=False)
     if rule_id.startswith("brand:"):
@@ -689,8 +698,40 @@ def deck(path, visible_only=False, asset_scan=False):
                 primary_anchor_count=first_view_anchors, font_issues=font_issues)
 
 # DOM text ranges avoid reporting parent/child boxes or adjacent inline spans as collisions.
-DOM_SCAN = r"""forDiagnosis => {
+# Range rectangles describe layout even when a scrollport has clipped away the ink.
+DOM_CLIPPING = r"""
+  const clips = new Set(['hidden','auto','scroll','clip']);
+  function clipRect(r, ancestor, stop = null) {
+    let {left, right, top, bottom} = r;
+    for (let p = ancestor; p && p !== stop; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.display === 'inline' || s.display === 'contents') continue;
+      const x = clips.has(s.overflowX), y = clips.has(s.overflowY);
+      if (!x && !y) continue;
+      const rect = p.getBoundingClientRect();
+      if (x) {
+        const start = rect.left + p.clientLeft;
+        left = Math.max(left, start); right = Math.min(right, start + p.clientWidth);
+      }
+      if (y) {
+        const start = rect.top + p.clientTop;
+        top = Math.max(top, start); bottom = Math.min(bottom, start + p.clientHeight);
+      }
+    }
+    return {left, right, top, bottom, width:right-left, height:bottom-top};
+  }
+  function inViewport(e, r, height = innerHeight) {
+    // At mid-scroll the root's layout box moves; the viewport is its scrollport.
+    const box = clipRect(r, e.parentElement, document.scrollingElement);
+    return Math.min(box.right, innerWidth) > Math.max(box.left, 0) &&
+           Math.min(box.bottom, height) > Math.max(box.top, 0);
+  }
+"""
+
+DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const textVisible = e => visible(e) || (getComputedStyle(e).display==='contents' &&
+    getComputedStyle(e).visibility==='visible' && e.parentElement && textVisible(e.parentElement));
   const style = e => getComputedStyle(e), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const colors = new Map(), margins = new Set(), rects = [], runs = [], lines=[];
@@ -723,7 +764,7 @@ DOM_SCAN = r"""forDiagnosis => {
   let node;
   while (node=walker.nextNode()) {
     const e=node.parentElement, text=node.textContent.trim();
-    if (e.closest('svg,script,style,template') || !visible(e)) continue;
+    if (e.closest('svg,script,style,template') || !textVisible(e)) continue;
     const range=document.createRange(); range.selectNodeContents(node);
     const boxes=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0);
     if (!boxes.length) continue;
@@ -732,8 +773,11 @@ DOM_SCAN = r"""forDiagnosis => {
     if (block!==lastBlock) lines.push('');
     lastBlock=block; lines[lines.length-1]+=node.textContent;
     if (!text) continue;
+    const shown=boxes.map(r=>clipRect(r,e)).filter(r=>r.width>1 && r.height>1);
     const css=style(e);
     const run={text,fg:painted(e,rgba(css.color)),bg:painted(e,[0,0,0,0]),size:parseFloat(css.fontSize)};
+    // Keep document facts and the asset scan's run indices stable when a panel scrolls.
+    if (forDiagnosis && !shown.length) run.clipped=true;
     runs.push(run);
     if (forDiagnosis) {
       const heading=e.closest('h1,h2,h3,h4,h5,h6,[role="heading"]');
@@ -744,28 +788,57 @@ DOM_SCAN = r"""forDiagnosis => {
       const metric=/\d/.test(text) && (e.closest('[data-metric],.metric,.kpi,output') ||
         (text.length<=32 && /^[$€£¥￥+−(\d-]/.test(text) && !e.closest('table,footer,aside')));
       if (heading || e.closest('[data-headline],.headline') || metric || (run.size>=24 && text.length<=140)) {
-        for (const r of boxes) sample(e,r,painted(e,rgba(css.webkitTextFillColor)),run.size);
+        for (const r of shown) sample(e,r,painted(e,rgba(css.webkitTextFillColor)),run.size);
       }
     }
     for (let p=e;p;p=p.parentElement) {
       const s=style(p);
       if ([s.marginTop,s.marginLeft,s.marginBottom,s.marginRight].some(v=>parseFloat(v)<0)) margins.add(p);
     }
-    for (const r of boxes) rects.push({r,e,text});
+    for (const r of shown) rects.push({r,e,text});
   }
   const overlaps=[]; rects.sort((a,b)=>a.r.top-b.r.top);
   for (let i=0;i<rects.length;i++) {
     const a=rects[i];
     for (let j=i+1;j<rects.length && rects[j].r.top<a.r.bottom-2;j++) {
       const b=rects[j], dx=Math.min(a.r.right,b.r.right)-Math.max(a.r.left,b.r.left);
-      if (a.e!==b.e && dx>2) overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
+      if (a.e!==b.e && dx>2 && Math.min(a.r.bottom,b.r.bottom)-b.r.top>2)
+        overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
     }
   }
-  const items = sel => [...document.querySelectorAll(sel)].filter(visible).map(e=>e.innerText);
+  const items = sel => [...document.querySelectorAll(sel)].filter(visible).map(e=>e.innerText ?? e.textContent);
   const borders=[...document.body.querySelectorAll('*')].filter(e=>visible(e) && !e.closest('svg,img') &&
     ['Top','Right','Bottom','Left'].some(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length;
   const painted_boxes=[...document.body.querySelectorAll('*')].filter(e=>visible(e) && !e.closest('svg'));
+  const chromeColors = new Map();
   if (forDiagnosis) {
+    const chrome = 'header,nav,button,select,input,a[href],summary,[role="banner"],[role="navigation"],' +
+      '[role="toolbar"],[role="button"],[role="tab"],[role="tablist"],[role="switch"],[role="radio"],' +
+      '[role="checkbox"],[role="combobox"],[data-interactive],.pill,.chip,.badge,.bar';
+    for (const e of painted_boxes) {
+      const r=e.getBoundingClientRect();
+      if (r.top>=160 || r.bottom<=0 || !r.width || !r.height || !inViewport(e,r,Math.min(160,innerHeight))) continue;
+      const s=style(e);
+      const bar=r.width>innerWidth*.5 && r.height<=140;
+      const pill=r.width>=r.height && parseFloat(s.borderRadius)>0;
+      if (!(e.closest(chrome) || s.cursor==='pointer' || bar || pill)) continue;
+      const label=e.id ? '#'+e.id : e.getAttribute('aria-label') || (e.textContent || '').trim().slice(0,48) || e.localName;
+      const fills=[s.backgroundColor];
+      for (const side of ['Top','Right','Bottom','Left'])
+        if (parseFloat(s['border'+side+'Width'])>0) fills.push(s['border'+side+'Color']);
+      let opacity=1;
+      for (let p=e; p; p=p.parentElement) opacity*=Number(style(p).opacity);
+      for (const color of fills) {
+        const alpha=color.match(/(?:^rgba\(.+,\s*|\/\s*)([\d.]+)(%?)\)$/);
+        if (opacity*(alpha ? Number(alpha[1])/(alpha[2] ? 100 : 1) : 1)<=.1) continue;
+        const ink=rgba(color);
+        if (!ink[3]) continue;
+        const key=hex(ink.slice(0,3));
+        if (!chromeColors.has(key)) chromeColors.set(key,new Set());
+        const labels=chromeColors.get(key);
+        if (labels.size<3) labels.add(label);
+      }
+    }
     for (const e of document.querySelectorAll('svg :is(rect,path,circle,ellipse,line,polyline,polygon,text,use)')) {
       if (!visible(e) || e.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
       const r=e.getBoundingClientRect(), s=style(e);
@@ -784,12 +857,14 @@ DOM_SCAN = r"""forDiagnosis => {
       }
     }
   }
+  const primary=items('h1,[role="heading"][aria-level="1"]');
   return {runs, lines:lines.map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean),
     shadow_count:painted_boxes.filter(e=>style(e).boxShadow!=='none').length,
     gradient_count:painted_boxes.filter(e=>style(e).backgroundImage.includes('gradient')).length,
     boxed_count:painted_boxes.filter(e=>!e.matches('img,tr,td,th,thead,tbody,tfoot,col,colgroup,caption') &&
       ['Top','Right','Bottom','Left'].every(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length,
-    anchorSamples, sections,
+    anchorSamples, sections, chromeColors:Object.fromEntries([...chromeColors].map(([k,v])=>[k,[...v]])),
+    primaryTitles:[document.title, ...(primary.length ? primary : items('h2,h3,h4,h5,h6,[role="heading"]').slice(0,1))],
     scrollHeight:Math.max(document.body.scrollHeight,document.documentElement.scrollHeight),innerHeight,
     headings:items('h1,h2,h3,h4,h5,h6'), bullets:items('li'), overlaps,
     negative_margins:[...margins].map(e=>e.id||e.tagName), bordered_container_count:borders,
@@ -811,7 +886,9 @@ def test_controls(page):
       const gsel = '[role="tablist"],[data-interactive],[role="group"],[role="radiogroup"],nav,.lang-picker,.country-bar,.tab-bar';
       const groups = new Map();
       nodes.forEach((e, idx) => {{
-        if (!e.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) || e.disabled) return;
+        if (!e.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) || e.disabled ||
+            e.getAttribute('aria-disabled') === 'true' || getComputedStyle(e).pointerEvents === 'none' ||
+            e.classList.contains('disabled') || e.dataset.disabled === 'true') return;
         const g = e.closest(gsel) || (e.parentElement && e.parentElement.querySelectorAll(':scope > button, :scope > [role="tab"]').length >= 2 ? e.parentElement : null);
         const key = g ? 'group-' + (g.id || [...document.querySelectorAll(gsel)].indexOf(g) + ':' + g.tagName + ':' + g.className) : 'control-' + idx;
         const active = e.classList.contains('active') || e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-selected') === 'true';
@@ -922,6 +999,83 @@ VIEWPORT_FIT = """() => {
           scrollWidth, passed:!h_overflow && !offCenter};
 }"""
 
+SCROLL_SCAN = r"""async diagnose => {""" + DOM_CLIPPING + r"""
+  const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const issues = [], panels = new Map();
+  function selector(e) {
+    const path = [];
+    for (let p=e; p; p=p.parentElement) {
+      if (p.id) { path.unshift('#'+CSS.escape(p.id)); break; }
+      if (!p.parentElement) { path.unshift(p.localName); break; }
+      path.unshift(p.localName+':nth-child('+([...p.parentElement.children].indexOf(p)+1)+')');
+    }
+    return path.join(' > ');
+  }
+  function hasFade(e) {
+    const rect = e.getBoundingClientRect();
+    const panelBottom = rect.top + e.clientTop + e.clientHeight;
+    for (const host of [e, e.parentElement]) {
+      const s = getComputedStyle(host);
+      if ([s.maskImage, s.webkitMaskImage].some(v => v && v !== 'none')) return true;
+      for (const pseudo of ['::before','::after']) {
+        const p = getComputedStyle(host, pseudo);
+        if (!['none','normal'].includes(p.content) && p.display !== 'none' && p.visibility === 'visible' &&
+            Number(p.opacity)>0 && p.backgroundImage.includes('gradient')) return true;
+      }
+      const bottom = host.getBoundingClientRect().top + host.clientTop + host.clientHeight;
+      for (const child of host.children) {
+        if (child === e || !getComputedStyle(child).backgroundImage.includes('gradient') || !visible(child)) continue;
+        const r = child.getBoundingClientRect();
+        if (r.width>0 && r.height>0 && r.right>rect.left && r.left<rect.right &&
+            (Math.abs(r.bottom-panelBottom)<=8 ||
+             (Math.abs(r.bottom-bottom)<=8 && r.top<panelBottom+8 && r.bottom>=panelBottom-8))) return true;
+      }
+    }
+    return false;
+  }
+  function inspectState(scrolled) {
+    const bars = [];
+    for (const e of document.body.querySelectorAll('*')) {
+      const s = getComputedStyle(e);
+      const bar = scrolled && ['fixed','sticky'].includes(s.position);
+      const panel = diagnose && ['auto','scroll'].includes(s.overflowY) && e.scrollHeight>e.clientHeight+8;
+      if ((!bar && !panel) || !visible(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (!inViewport(e,r)) continue;
+      if (bar && r.width>innerWidth*.5 && r.height>=20 && r.height<=140) bars.push({e,r});
+      const remaining = e.scrollHeight-e.clientHeight-e.scrollTop;
+      if (panel && remaining>2 && !hasFade(e)) {
+        const name = selector(e);
+        if (!panels.has(name)) panels.set(name, name+': '+Math.round(remaining)+'px below, '+
+          (e.scrollHeight-e.clientHeight)+'px total overflow at scrollY='+scrollY);
+      }
+    }
+    bars.sort((a,b)=>a.r.top-b.r.top);
+    for (let i=1; i<bars.length; i++) {
+      const prev=bars[i-1], next=bars[i], gap=next.r.top-prev.r.bottom;
+      if (gap<1 || gap>16 || prev.e.contains(next.e) || next.e.contains(prev.e)) continue;
+      issues.push({prev:selector(prev.e), next:selector(next.e), prev_top:prev.r.top,
+                   prev_bottom:prev.r.bottom, next_top:next.r.top, gap:Math.round(gap), scroll_y:scrollY});
+    }
+  }
+  async function scrollToFrame(y) {
+    window.scrollTo({left:0, top:y, behavior:'instant'});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  }
+  if (scrollX || scrollY) await scrollToFrame(0);
+  if (diagnose) inspectState(false);
+  const height = Math.max(document.documentElement.scrollHeight,document.body.scrollHeight);
+  if (height>innerHeight*1.3) {
+    try {
+      await scrollToFrame(Math.min(height-innerHeight,Math.floor(height*.4)));
+      inspectState(true);
+    } finally {
+      await scrollToFrame(0);
+    }
+  }
+  return {sticky_seam:issues, scroll_clip:[...panels.values()]};
+}"""
+
 def painted_occlusions(page, samples):
     """Measure alpha at the hit point of image/gradient layers with their actual clipping and opacity."""
     from PIL import Image
@@ -979,15 +1133,18 @@ def _primary_html_scan(page, action, medium, assets, styles):
                 rgb = bytes(round(v*a/255+255-a) for v in (r,g,b))
                 colors["#"+rgb.hex().upper()] += count
         data.update(area_stats(colors))
-    if action in ("verify", "diagnose") and medium not in STATIC_MEDIA:
-        data.update(test_controls(page))
+    if action in ("verify", "diagnose") and medium != "print":
+        data.update(page.evaluate(SCROLL_SCAN, action == "diagnose"))
+        if medium not in STATIC_MEDIA:
+            data.update(test_controls(page))
     return data
 
 
-def html(path, action, medium=None, assets=None, viewports=None):
+def html(path, action, medium=None, assets=None, viewports=None, query=""):
     from playwright.sync_api import Error, sync_playwright
     check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
     sizes = viewports or (SCREEN_VIEWPORTS if check_fit else SCREEN_VIEWPORTS[:1])
+    uri = path.resolve().as_uri() + ("?" + query if query else "")
     fits = []
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
@@ -1018,8 +1175,14 @@ def html(path, action, medium=None, assets=None, viewports=None):
                         page.on("response", lambda r: styles.append(r) if r.request.resource_type == "stylesheet" and r.ok else None)
                     if medium == "print":
                         page.emulate_media(media="print")
-                    page.goto(path.resolve().as_uri(), wait_until="load")
+                    page.goto(uri, wait_until="load")
                     page.evaluate("document.fonts.ready")
+                    if index == 0 and action in ("verify", "diagnose") and medium != "print":
+                        page.evaluate("""async () => {
+                          if (!scrollX && !scrollY) return;
+                          window.scrollTo({left:0, top:0, behavior:'instant'});
+                          await new Promise(requestAnimationFrame);
+                        }""")
                     if check_fit:
                         fits.append(page.evaluate(VIEWPORT_FIT))
                     if index == 0:
@@ -1124,10 +1287,24 @@ def coverage(visible, facts, notes="", legacy=False):
             missing.append(fact["id"])
     return dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0, required=len(facts), missing=missing)
 
-def verify(path, facts=None, brand=None, medium=None, viewports=None):
-    return _verify(path, facts, brand, medium=medium, viewports=viewports)[0]
+def inspection_target(path, query=""):
+    """Prefer a literal filename. Preserve the query's order, escaping and repeated keys."""
+    raw = str(path)
+    if "?" not in raw or os.path.exists(raw):
+        return Path(raw), query
+    # A question mark can also belong to a real directory or filename. Keep the longest such path.
+    prefix, _, embedded = raw.rpartition("?")
+    while "?" in prefix and not os.path.isfile(prefix):
+        prefix, _, tail = prefix.rpartition("?")
+        embedded = tail + "?" + embedded
+    return Path(prefix), "&".join(part for part in (embedded, query) if part)
 
-def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None, viewports=None):
+def verify(path, facts=None, brand=None, medium=None, viewports=None, query=""):
+    path, query = inspection_target(path, query)
+    return _verify(path, facts, brand, medium=medium, viewports=viewports, query=query)[0]
+
+def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None, viewports=None,
+            query=""):
     """Return the verify report plus the raw scan and untruncated color shares (for diagnose)."""
     path = Path(path)
     required = fact_list(json.loads(Path(facts).read_text(encoding="utf-8-sig"))) if facts is not None else []
@@ -1142,6 +1319,8 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         required = list(combined.values())
     notes = ""
     if path.suffix.lower() == ".pptx":
+        if query:
+            raise ValueError("Query parameters require an HTML input")
         d = deck(path, visible_only=True, asset_scan=assets is not None)
         text = "\n".join(s["text"] for s in d["slides"])
         fact_text = text if legacy else "\n".join(s["visible_text"] for s in d["slides"])
@@ -1154,8 +1333,8 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         geometry = dict(passed=not d["geometry"], issues=d["geometry"], full_slide_rasters=d["full_slide_rasters"])
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
         live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
-    elif path.suffix.lower() == ".html":
-        d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports)
+    elif path.suffix.lower() == ".html" or path.name.lower().partition("?")[0].endswith(".html"):
+        d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports, query)
         fact_text = text = "\n".join(d["lines"])
         sizes = [r["size"] for r in d["runs"]]
         image_runs = d.get("image_runs", ())
@@ -1175,8 +1354,9 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
                   geometry_integrity=geometry, editability_or_liveness=live)
     if "viewport_fit" in d:
         checks["viewport_fit"] = d["viewport_fit"]
-    if "hidden_at_rest" in d:
-        checks["hidden_at_rest"] = {"passed": not d["hidden_at_rest"], "issues": d["hidden_at_rest"]}
+    for key in ("hidden_at_rest", "sticky_seam"):
+        if key in d:
+            checks[key] = {"passed": not d[key], "issues": d[key]}
     if assets is not None:
         checks["assets"] = d["assets"]
     telemetry.update(font_scale_ratio=max(sizes)/min(sizes) if sizes and min(sizes)>0 else None,
@@ -1273,6 +1453,12 @@ def boundary_findings(checks, axes):
             measured = "opacity=0, or first-screen text below 0.85: " + ", ".join(c["issues"])
             why = "The reader cannot see this content, or sees it washed out, at initial load with reduced motion."
             fix = "Show the resting content at full opacity before enabling any reveal effect."
+        elif key == "sticky_seam":
+            measured = " | ".join(f"{i['prev']} (top={i['prev_top']}, bottom={i['prev_bottom']}) to "
+                                  f"{i['next']} (top={i['next_top']}): {i['gap']}px gap at scrollY={i['scroll_y']}"
+                                  for i in c["issues"])
+            why = "A narrow gap between pinned bars exposes a moving strip of the page."
+            fix = "Set the second bar's sticky offset to the first bar's rendered bottom edge."
         elif key == "viewport_fit":
             measured = "; ".join(f"{v['w']}x{v['h']} left_gap={v['left_gap']} right_gap={v['right_gap']} "
                                  f"scrollWidth={v['scrollWidth']}" for v in c["viewports"] if not v["passed"])
@@ -1290,7 +1476,82 @@ def boundary_findings(checks, axes):
                         why_it_hurts_scenario=why, causal_fix=fix, waivable=False, confidence="measured"))
     return out
 
-def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None):
+def chrome_chroma(samples):
+    """Start after the largest circular gap so a cluster can span zero degrees."""
+    inks = []
+    for hex_value in samples:
+        _, chroma, hue = companion("prism_color").hex_oklch(hex_value)
+        if chroma > .12:
+            inks.append((hue, hex_value))
+    if len(inks) <= 3:
+        return []
+    inks.sort()
+    start = max(range(len(inks)), key=lambda i: (inks[i][0] - inks[i-1][0]) % 360)
+    clusters = []
+    first_hue = None
+    for hue, ink in inks[start:] + inks[:start]:
+        if first_hue is None or (hue - first_hue) % 360 > 25:
+            clusters.append([])
+            first_hue = hue
+        clusters[-1].append((hue, ink))
+    if len(clusters) <= 3:
+        return []
+    representatives = []
+    for cluster in clusters:
+        hue, ink = cluster[0]
+        labels = dict.fromkeys(label for _, color in cluster for label in samples[color])
+        representatives.append(f"{ink} ({hue:.1f}°, {', '.join(list(labels)[:3])})")
+    return [f"{len(clusters)} high-chroma hue clusters: " + "; ".join(representatives)]
+
+
+def parse_locale_currency(value):
+    mapping = {}
+    for item in value.split(","):
+        locale, _, values = item.partition(":")
+        locale = locale.strip().upper()
+        tokens = [token.strip() for token in values.split("/")]
+        if (not re.fullmatch(r"[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*", locale) or locale in mapping
+                or not all(re.fullmatch(r"[^,/:\s]+", token) for token in tokens)):
+            raise ValueError("--locale-currency expects LOCALE:TOKEN[/TOKEN],... with distinct locale keys")
+        mapping[locale] = tokens
+    return mapping
+
+
+REPEATED_NUMBER = re.compile(r"(?<![0-9A-Za-z])(\d+)[ \t]+\1(?=[ \t]*[\u4e00-\u9fffA-Za-z])")
+
+def copy_hygiene(runs, titles, mapping):
+    locked, currencies = None, None
+    if mapping:
+        locales = "|".join(map(re.escape, sorted(mapping, key=len, reverse=True)))
+        names = {m.upper() for title in titles for m in
+                 re.findall(rf"(?<![A-Za-z0-9_])(?:{locales})(?![A-Za-z0-9_])", title, re.I | re.ASCII)}
+        if len(names) == 1:
+            locked = names.pop()
+            allowed = {t.casefold() for t in mapping[locked]}
+            # Match the longest complete token first: a shared symbol may end a longer currency token.
+            tokens = sorted({t for group in mapping.values() for t in group}, key=lambda t: (-len(t), t))
+            currencies = re.compile(r"(?<![A-Za-z])(?:" + "|".join(map(re.escape, tokens)) + r")(?![A-Za-z])",
+                                    re.I | re.ASCII)
+    repeats, mismatches = [], {}
+    for run in runs:
+        if run.get("clipped"):
+            continue
+        text = run["text"]
+        for match in REPEATED_NUMBER.finditer(text):
+            if len(repeats) >= 5:
+                break
+            repeats.append("repeated number: " + text[max(0, match.start()-24):match.end()+48])
+        if currencies:
+            for match in currencies.finditer(text):
+                token = match[0].casefold()
+                if token not in allowed and token not in mismatches:
+                    sample = text[max(0, match.start()-24):match.end()+48]
+                    mismatches[token] = f"locale {locked}, unexpected {match[0]}: {sample}"
+    return [*repeats, *mismatches.values()]
+
+
+def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None,
+             query="", locale_currency=None):
     """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
     known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys()
     waived, reflex_reasons = [], {}
@@ -1314,18 +1575,23 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                 raise ValueError("Two different reflex waivers cannot reuse the same reason.")
             reflex_reasons[reason] = fid
         waived.append({"id": fid, "reason": reason})
-    path = Path(path)
+    path, query = inspection_target(path, query)
+    mapping = parse_locale_currency(locale_currency) if locale_currency is not None else None
     manifest = companion("prism_assets").read_manifest(assets) if assets is not None else None
     report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True,
-                                  assets=manifest, viewports=viewports)
+                                  assets=manifest, viewports=viewports, query=query)
+    if "primaryTitles" in raw:
+        raw["copy_hygiene"] = copy_hygiene(raw["runs"], raw["primaryTitles"], mapping)
+        if axes.get("medium") != "print":
+            raw["chrome_chroma"] = chrome_chroma(raw["chromeColors"])
     measured = signals(path, raw, shares, report)
     # A declared 2-4 hue palette plus its positive/negative pair is not hue noise.
     palette_k = (brief or {}).get("palette_k", 0)  # read_brief has already validated and reconciled palette.hues
     hits = []
-    for fid, (metric, why, fix) in SAFETY_RULES.items():
+    for fid, (metric, severity, mechanism, why, fix) in SAFETY_RULES.items():
         locations = raw.get(metric, [])
         if locations:
-            hits.append(dict(id=fid, tier="diagnostic", severity="major", mechanism="accessibility", measured=" | ".join(locations),
+            hits.append(dict(id=fid, tier="diagnostic", severity=severity, mechanism=mechanism, measured=" | ".join(locations),
                              why_it_hurts_scenario=why, causal_fix=fix, waivable=True, confidence="measured"))
     for rule in causal()["diagnostics"]:
         value = measured[rule["metric"]]
@@ -1403,7 +1669,8 @@ def main(argv=None):
             sub.add_argument("--flags", default="")
             sub.add_argument("--explain", metavar="ID", help="Full record of a lens card, mechanism, rule or brand:<name>")
         else:
-            sub.add_argument("path", type=Path)
+            # Path normalisation would collapse slashes inside an embedded query.
+            sub.add_argument("path", type=str if name in ("verify", "diagnose") else Path)
         if name in ("lookup", "diagnose"):
             sub.add_argument("--axes", help="comma list of axis=value: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in AXES.items()))
             sub.add_argument("--brief", type=Path, help="JSON with reader, axes, evidence, facts and unknowns")
@@ -1413,11 +1680,15 @@ def main(argv=None):
             sub.add_argument("--out", type=Path)
         if name in ("verify", "diagnose"):
             sub.add_argument("--facts", type=Path)
+            sub.add_argument("--query", default="", metavar="KEY=VALUE[&...]",
+                             help="HTML query string, appended after any query in the input path")
             sub.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
                              help="HTML viewport sizes. Screen default: 1440x900,1920x1080,1512x982. "
                                   "Only the first runs all checks. Ignored for PPTX.")
         if name == "diagnose":
             sub.add_argument("--waive", action="append", default=[], metavar="ID:REASON")
+            sub.add_argument("--locale-currency", metavar="LOCALE:TOKEN[/TOKEN],...",
+                             help="Check HTML currency labels when the title or primary heading names one locale")
             sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
         if name == "verify":
             sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium for HTML hard checks")
@@ -1425,6 +1696,8 @@ def main(argv=None):
     if args.action == "lookup" and not (args.surface or args.explain):
         parser.error("lookup requires --surface (or --explain RULE_ID)")
     try:
+        if args.action in ("verify", "diagnose"):
+            args.path, args.query = inspection_target(args.path, args.query)
         refuse_aliased_outputs(args)
         if args.action in ("lookup", "diagnose", "palette"):
             brief = read_brief(args.brief) if args.brief else None
@@ -1453,9 +1726,10 @@ def main(argv=None):
         elif args.action == "lookup":
             result = lookup(args.surface, args.intent, args.flags, args.brand)
         elif args.action == "diagnose":
-            result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports)
+            result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
+                              query=args.query, locale_currency=args.locale_currency)
         elif args.action == "verify":
-            result = verify(args.path, args.facts, args.brand, args.medium, args.viewports)
+            result = verify(args.path, args.facts, args.brand, args.medium, args.viewports, query=args.query)
         elif args.action == "extract-ir":
             result = extract_ir(args.path)
         else:

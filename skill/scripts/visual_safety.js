@@ -157,11 +157,21 @@
   });
   if (numbers.length >= 3) hit('R-nonseq-num', numbers.map(label).join(', '));
 
-  const boxes = new Set(), signatures = new Map();
+  const boxes = new Set(), signatures = new Map(), radii = new Set();
   for (const e of elements.filter(e => e.matches('div,section,article,aside,main,ul,li,figure,fieldset,a'))) {
     const s = css(e);
     if (s.boxShadow === 'none' && !['Top','Bottom','Left','Right'].every(side => parseFloat(s['border'+side+'Width']) > 0)) continue;
     boxes.add(e);
+    const rect = e.getBoundingClientRect();
+    if (rect.width && rect.height) {
+      for (const corner of ['TopLeft','TopRight','BottomLeft','BottomRight']) {
+        const [x, y=x] = s['border'+corner+'Radius'].split(' ');
+        for (const [value, extent] of [[x, rect.width], [y, rect.height]]) {
+          const px = Math.round(parseFloat(value) * (value.endsWith('%') ? extent/100 : 1));
+          if (px > 0) radii.add(px);
+        }
+      }
+    }
     for (let p = e.parentElement; p; p = p.parentElement) {
       if (boxes.has(p)) { hit('R-nested-card', label(p) + ' > ' + label(e)); break; }
     }
@@ -171,6 +181,8 @@
     }
   }
   for (const [key, n] of signatures) if (n >= 6) hit('R-nested-card', n + ' cards: ' + key);
+  if (radii.size > 3) hit('R-nested-card', radii.size + ' border-radius tiers: ' +
+    [...radii].sort((a,b) => a-b).map(n => n+'px').join(', '));
 
   const crowded = [];
   for (const h of headings.filter(e => !e.matches('h1'))) {
