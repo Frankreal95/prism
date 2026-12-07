@@ -131,7 +131,7 @@ def test_skill_size_and_track_e_instructions():
     skill = ROOT / "skill/SKILL.md"
     assert skill.stat().st_size <= 12288
     content = skill.read_text(encoding="utf-8")
-    assert any(v in content for v in ("v4.3", "v4.4", "v4.5"))
+    assert any(v in content for v in ("v4.3", "v4.4", "v4.5", "v4.6"))
     assert all(s in content for s in ("E 原位升维", "elevate_in_place", "Presentation(src.pptx)",
                                       "Render-First", "PNG"))
     track_e = next(line for line in content.splitlines() if "E 原位升维" in line)

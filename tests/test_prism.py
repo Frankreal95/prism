@@ -376,7 +376,7 @@ def test_axes_exhaustive_budget_and_latency(with_recent):
                 assert 1 <= len(result["mechanisms"]) <= 3 and len(result["lenses"]) == 2
                 assert (result["brand"] is None) == (brand is None)
                 assert len(ids(result)) == len(set(ids(result)))
-    assert count == 4 * 2 * 5 * 6 * 5 * 4 * 4 * 4
+    assert count == 4 * 2 * 5 * 6 * 6 * 4 * 4 * 4
     times.sort()
     assert times[int(len(times) * .99)] < .005
     if with_recent:
@@ -1024,7 +1024,7 @@ def test_photo_gate_uses_visible_credit_and_real_image_pixels(tmp_path):
     Image.new("RGB", (320, 130), "white").save(pic)
     assets = asset_manifest(tmp_path / "assets.json")
     page.write_text("""<style>figure{position:relative;margin:0}img{display:block}
-        strong{position:absolute;left:12px;top:15px;font:32px Arial;color:#888}</style>
+        strong{position:absolute;left:12px;top:15px;font:16px Arial;color:#888}</style>
         <figure><img id="portrait" src="photo.png" alt="Photo"><strong>Image label</strong>
         <figcaption>Studio Sample</figcaption></figure>""")
     report = cli("diagnose", page, "--assets", assets, expected=1)
@@ -1083,7 +1083,7 @@ def test_ppt_text_over_photo_uses_rendered_background(tmp_path):
     box = slide.shapes.add_textbox(Inches(1.1), Inches(1.1), Inches(3), Inches(.8))
     box.text = "Image label"
     font = box.text_frame.paragraphs[0].runs[0].font
-    font.name, font.size, font.color.rgb = "Arial", Pt(28), RGBColor(136,136,136)
+    font.name, font.size, font.color.rgb = "Arial", Pt(14), RGBColor(136,136,136)
     slide.shapes.add_textbox(Inches(1), Inches(4), Inches(4), Inches(1)).text = "Studio Sample"
     deck.save(path)
     result = cli("diagnose", path, "--assets", asset_manifest(tmp_path / "assets.json"), expected=1)

@@ -386,13 +386,14 @@ def repel(h0, entries, digest, avoid_slop):
 
 
 # ---------------------------------------------------------------- scheme construction
-def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_guard, role_min=ROLE_MIN, fill_nudge=False):
+def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_guard, role_min=ROLE_MIN, fill_nudge=False,
+           gray_step=None):
     """Solve each role's lightness for contrast and grayscale order; rotate a hue until the roles are CVD-separable,
     clear of the warm-paper/terracotta default on every light ground, and (unbranded) not default violet as final hex."""
     hues = [unslop(h) if avoid_slop else h % 360 for h in hues]
     ledger = _sibling("prism_ledger") if paper_guard else None
     for _ in range(80):
-        step = GRAY_STEP + .006 if k <= 3 else .045
+        step = gray_step if gray_step is not None else (GRAY_STEP + .006 if k <= 3 else .045)
         bound = .62 if light else .72
         roles = []
         for h, C in zip(hues, chromas):
@@ -539,7 +540,11 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
 SOURCE_SUFFIXES = (".pptx", ".html", ".htm")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 NEUTRAL_C = .035
+HIGH_CHROMA_MIN = .08
+RESIDUAL_MIN_SHARE = .005
 CLUSTER_GAP = 28.0
+_DECODE_LUT = tuple(_decode(i / 255) for i in range(256))
+_Q5_LUT = [min(255, (i & 0xF8) + 4) for i in range(256)] * 3
 CSS_COLOR = re.compile(r"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Fa-f])|"
                        r"\brgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", re.I)
 CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
@@ -569,7 +574,8 @@ def _oklab_hex(L, a, b):
 
 def image_oklab_palette(img_or_path, k=10, merge_dist=0.045):
     """Pure-Pillow deterministic OKLab k-means (<15ms): thumbnail to 220px, MEDIANCUT to <=64 weighted bins,
-    lightness-quantile seeds, weighted OKLab k-means, then merge near-identical perceptual clusters."""
+    lightness-quantile seeds, weighted OKLab k-means, merge near-identical perceptual clusters, then residual-cluster
+    small-area high-chroma pixels (OKLCH C >= 0.08, even 1%-5% area) so brand accents are not swallowed."""
     from PIL import Image
     close_after = not isinstance(img_or_path, Image.Image)
     im = Image.open(img_or_path) if close_after else img_or_path
@@ -583,12 +589,15 @@ def image_oklab_palette(img_or_path, k=10, merge_dist=0.045):
         for idx, count in enumerate(hist):
             if count > 0 and idx * 3 + 2 < len(pal):
                 r, g, b = pal[idx * 3], pal[idx * 3 + 1], pal[idx * 3 + 2]
-                lab = linear_oklab(_decode(r / 255), _decode(g / 255), _decode(b / 255))
+                lab = linear_oklab(_DECODE_LUT[r], _DECODE_LUT[g], _DECODE_LUT[b])
                 pts.append((lab[0], lab[1], lab[2], float(count)))
         if not pts:
             r, g, b = rgb.getpixel((0, 0))
-            lab = linear_oklab(_decode(r / 255), _decode(g / 255), _decode(b / 255))
+            lab = linear_oklab(_DECODE_LUT[r], _DECODE_LUT[g], _DECODE_LUT[b])
             pts = [(lab[0], lab[1], lab[2], 1.0)]
+        raw_colors = rgb.getcolors(maxcolors=4096)
+        if raw_colors is None:
+            raw_colors = rgb.point(_Q5_LUT).getcolors(maxcolors=32768) or []
     finally:
         if close_after:
             im.close()
@@ -648,6 +657,62 @@ def image_oklab_palette(img_or_path, k=10, merge_dist=0.045):
         else:
             merged.append([L, a, b, w])
     merged.sort(key=lambda x: -x[3])
+    # Residual scan for small-area high-chroma accents (OKLCH C >= 0.08, even 1%-5% area).
+    existing = [
+        (m[0], m[1], m[2], math.hypot(m[1], m[2]), math.degrees(math.atan2(m[2], m[1])) % 360)
+        for m in merged
+    ]
+    hi_pts = []
+    for count, (r, g, b) in raw_colors:
+        if max(r, g, b) - min(r, g, b) < 24:
+            continue
+        L, a, bb = linear_oklab(_DECODE_LUT[r], _DECODE_LUT[g], _DECODE_LUT[b])
+        C = math.hypot(a, bb)
+        if C < HIGH_CHROMA_MIN:
+            continue
+        h = math.degrees(math.atan2(bb, a)) % 360
+        covered = False
+        for mL, ma, mb, mC, mh in existing:
+            if math.dist((mL, ma, mb), (L, a, bb)) < merge_dist:
+                covered = True
+                break
+            if mC >= HIGH_CHROMA_MIN and hue_gap(mh, h) <= 22.0 and mC >= C * 0.85:
+                covered = True
+                break
+        if not covered:
+            hi_pts.append((L, a, bb, float(count), C, h))
+    residual = []
+    if hi_pts:
+        hi_pts.sort(key=lambda p: (-p[3], -p[4], p[0], p[1], p[2]))
+        raw_res = []
+        res_dist = max(merge_dist * 1.6, 0.07)
+        for L, a, bb, w, C, h in hi_pts:
+            home = next(
+                (r for r in raw_res
+                 if math.dist((r[0], r[1], r[2]), (L, a, bb)) < res_dist
+                 or (hue_gap(r[4], h) <= 22.0 and abs(r[0] - L) < 0.18)),
+                None,
+            )
+            if home is not None:
+                tw = home[3] + w
+                home[0] = (home[0] * home[3] + L * w) / tw
+                home[1] = (home[1] * home[3] + a * w) / tw
+                home[2] = (home[2] * home[3] + bb * w) / tw
+                home[3] = tw
+                home[4] = math.degrees(math.atan2(home[2], home[1])) % 360
+            else:
+                raw_res.append([L, a, bb, w, h])
+        for L, a, bb, w, _ in sorted(raw_res, key=lambda x: -x[3]):
+            if w / total < RESIDUAL_MIN_SHARE or math.hypot(a, bb) < HIGH_CHROMA_MIN:
+                continue
+            if any(math.dist((m[0], m[1], m[2]), (L, a, bb)) < merge_dist for m in merged):
+                continue
+            residual.append([L, a, bb, w])
+            if len(residual) >= min(4, k):
+                break
+    if residual:
+        merged = merged[:max(0, k - len(residual))] + residual
+        merged.sort(key=lambda x: -x[3])
     out = []
     for L, a, b, w in merged:
         hx = _oklab_hex(L, a, b)
@@ -663,7 +728,9 @@ def _image_samples(img_or_path):
         if _neutral(item["hex"]):
             grounds[item["hex"]] = grounds.get(item["hex"], 0.0) + item["share"]
         else:
-            samples.append((item["hex"], item["share"]))
+            chroma = item["oklch"][1]
+            salience = (chroma / HIGH_CHROMA_MIN) ** 2 if chroma >= HIGH_CHROMA_MIN else max(chroma / HIGH_CHROMA_MIN, 0.25)
+            samples.append((item["hex"], item["share"] * salience))
     return samples, grounds, palette
 
 
@@ -1199,23 +1266,31 @@ REMASTER = {
 }
 
 
+PRINT_GRAY_STEPS = {2: .12, 3: .10, 4: .075}
+
+
 def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
-    key = "C-print" if sid == "C" and medium == "print" else sid
+    key = "C-print" if sid == "C" and medium in ("print", "projector") else sid
     spec = REMASTER[key]
     light = key != "C"
     if key == "B":
         recessed = oklch_hex(.942, .010, h_primary)
-        layers = {"ground": oklch_hex(.968, .008, h_primary), "surface": "#FFFFFF",
+        paper_tint = oklch_hex(.968, .008, h_primary)
+        ground_b, surface_b = ("#FFFFFF", paper_tint) if medium == "print" else (paper_tint, "#FFFFFF")
+        layers = {"ground": ground_b, "surface": surface_b,
                   "anchor_dark": oklch_hex(.22, .024, h_primary), "anchor_ink": "#FFFFFF", "recessed": recessed,
                   "recessed_line": oklch_hex(.70, .018, h_primary),
                   "recessed_ink": oklch_hex(solve_lightness(h_primary, .02, [recessed], 4.8, True, .45), .02, h_primary)}
     else:
         layers = dict(spec["fixed"])
+        if key == "A" and medium == "print":
+            layers["ground"], layers["surface"] = "#FFFFFF", layers["ground"]
     ground, surface = layers["ground"], layers["surface"]
     grounds = [ground, surface]
     role_min = 5.5 if key == "C-print" else ROLE_MIN
+    gray_step = PRINT_GRAY_STEPS[k] if medium == "print" else None
     roles = _roles(list(base_hues), [spec["chroma"]] * k, grounds, light, k, False, False, False,
-                   role_min=role_min, fill_nudge=True)
+                   role_min=role_min, fill_nudge=True, gray_step=gray_step)
     h_ink = hex_oklch(layers["anchor_dark"])[2] if key != "B" else h_primary
     if light:
         ink = oklch_hex(solve_lightness(h_ink, .02, grounds, INK_MIN, True, .4), .02, h_ink)
@@ -1249,9 +1324,9 @@ def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
     return scheme
 
 
-def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, intent="", launch_fn=None):
+def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, intent="", launch_fn=None, brand=None):
     """Remaster an existing deck, page, image or URL: keep its semantic hues (jewel-calibrated), rebuild the ground,
-    surface, anchor and recessed layers as three architectural schemes. No violet or ledger repulsion."""
+    surface, anchor and recessed layers as three architectural schemes. Emits palette_warnings on unbranded default violet."""
     axes = dict(axes or {})
     if not 1 <= count <= 3:
         raise ValueError("--count must be 1, 2 or 3 (schemes A, B, C)")
@@ -1277,8 +1352,23 @@ def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, inten
     h_primary = hues[0]
     medium = axes.get("medium")
     schemes = [build_remaster_scheme(sid, hues, k, medium, h_primary) for sid in ("A", "B", "C")[:count]]
-    return {"mode": "remaster", "source_palette": source, "k": k, "k_basis": basis, "h0": round(h_primary, 1),
-            "medium": medium, "brief_hint": {"palette_k": k}, "schemes": schemes}
+    brief_dict = brief if isinstance(brief, dict) else {}
+    brief_palette = brief_dict.get("palette") if isinstance(brief_dict.get("palette"), dict) else {}
+    has_brand_anchor = bool(brand or brief_dict.get("brand") or brief_dict.get("anchor")
+                            or brief_palette.get("anchor") or axes.get("brand"))
+    palette_warnings = []
+    if not has_brand_anchor and extracted:
+        for i, e in enumerate(extracted[:k]):
+            if default_violet(e["hex"]) or any(default_violet(s["hues"][i]["hex"]) for s in schemes if i < len(s["hues"])):
+                palette_warnings.append(
+                    f"D-default-violet: extracted hue {e['hex']} ({e['oklch'][2]:.1f}°) hits default_violet() without an "
+                    f"explicit brand anchor (缺陷紫/模板紫风险；若非显式品牌色，建议改用 fresh 色盘或通过 --anchor 指定品牌主色)"
+                )
+    result = {"mode": "remaster", "source_palette": source, "k": k, "k_basis": basis, "h0": round(h_primary, 1),
+              "medium": medium, "brief_hint": {"palette_k": k}, "schemes": schemes}
+    if palette_warnings:
+        result["palette_warnings"] = palette_warnings
+    return result
 
 
 # ---------------------------------------------------------------- offline swatch
@@ -1287,7 +1377,7 @@ def _chart(s):
     With four series every bar carries its own series marker (● ▲ ■ ◆) directly above it."""
     hues, k = s["hues"], s["k"]
     bars, w, base = [], 22, 132
-    values = [(58, 74, 41, 66), (82, 47, 69, 35), (39, 90, 55, 77)]
+    values = [(48, 62, 34, 55), (68, 39, 58, 29), (33, 75, 46, 64)]
     for g in range(3):
         for i, x in enumerate(hues):
             height, left, role = values[g][i], 18 + g * 118 + i * (w + 4), x["role"]
@@ -1296,11 +1386,12 @@ def _chart(s):
             if k == 4:
                 bars.append(f'<text data-series="{role}" x="{left + w / 2:g}" y="{base - height - 4}" font-size="11" '
                             f'text-anchor="middle" style="fill:var(--p-{role})">{s["markers"][i]}</text>')
-    pts = " ".join(f"{30 + i * 74},{base - v}" for i, v in enumerate((96, 72, 104, 88, 118)))
+    line_y = (19, 30, 14, 24, 11)
+    pts = " ".join(f"{30 + i * 74},{y}" for i, y in enumerate(line_y))
     return (f'<svg viewBox="0 0 380 150" width="380" height="150" role="img" aria-label="多系列柱线预览">'
             f'<line x1="10" y1="{base}" x2="370" y2="{base}" style="stroke:var(--p-line)"/>{"".join(bars)}'
             f'<polyline points="{pts}" fill="none" stroke-width="2" style="stroke:var(--p-ink)"/>'
-            f'<circle class="focal" cx="326" cy="{base - 118}" r="5" stroke-width="2" '
+            f'<circle class="focal" cx="326" cy="{line_y[-1]}" r="5" stroke-width="2" '
             f'style="fill:var(--p-focal);stroke:var(--p-surface)"/></svg>')
 
 
@@ -1410,7 +1501,7 @@ def command(args, brief, axes, recent, launch_fn=None):
         if args.anchor is not None:
             raise ValueError("--from and --anchor are exclusive: --from keeps the source deck's own hues")
         result = generate_remaster(args.from_path, axes=axes, brief=brief, k=args.k, count=args.count,
-                                   intent=args.intent, launch_fn=launch_fn)
+                                   intent=args.intent, launch_fn=launch_fn, brand=getattr(args, "brand", None))
         title = args.intent or result["source_palette"]["file"]
     else:
         result = generate(args.intent, axes, brief, args.k, args.count, args.anchor, recent)

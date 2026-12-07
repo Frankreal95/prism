@@ -130,9 +130,14 @@ class ViewportTests(unittest.TestCase):
         self.assertIn("cannot be waived", run.stderr)
 
     def test_print_keeps_default_scan(self):
-        report = self.report("verify", self.directory / "left.html", "--medium", "print")
+        report = self.report("verify", self.directory / "center.html", "--medium", "print")
         self.assertTrue(report["all_passed"])
         self.assertNotIn("viewport_fit", report["boundary_checks"])
+        self.assertEqual(report["boundary_checks"]["geometry_integrity"]["innerWidth"], 794)
+        wide = self.report("verify", self.directory / "left.html", "--medium", "print", code=1)
+        self.assertNotIn("viewport_fit", wide["boundary_checks"])
+        self.assertEqual(wide["boundary_checks"]["geometry_integrity"]["innerWidth"], 794)
+        self.assertEqual(wide["boundary_checks"]["geometry_integrity"]["scrollWidth"], 1440)
 
     def test_pptx_ignores_viewports(self):
         deck = CLI.parents[2] / "examples/case1-saas-board-ppt/after-prism.pptx"

@@ -21,7 +21,7 @@ def read_manifest(path):
             raise ValueError("Each asset requires nonempty id, kind and role strings")
         if entry["id"] in ids or entry["kind"] not in ("licensed", "generated"):
             raise ValueError(f"Duplicate asset id or invalid kind for {entry['id']!r} (use licensed or generated)")
-        for key in ("credit", "license", "caption", "selector", "caption_selector", "shape"):
+        for key in ("credit", "license", "caption", "notes", "selector", "caption_selector", "shape"):
             if key in entry and not isinstance(entry[key], str):
                 raise ValueError(f"{entry['id']}.{key} must be text")
         if "real_person" in entry and not isinstance(entry["real_person"], bool):
@@ -51,7 +51,15 @@ def provenance(assets, bindings, pictures):
             if asset.get("real_person") is True:
                 fail("generated_real_person")
             caption = " ".join(asset.get("caption", "").split())
-            if not re.search(r"示意|\billustration\b", caption, re.I) or caption not in text:
+            if asset["role"] == "stage":
+                trace = " ".join(
+                    " ".join(v.split())
+                    for v in (caption, asset.get("notes", ""), asset.get("credit", ""), bound.get("notes", ""))
+                    if isinstance(v, str) and v.strip()
+                )
+                if not re.search(r"示意|\billustration\b", trace, re.I):
+                    fail("missing_stage_provenance_note")
+            elif not re.search(r"示意|\billustration\b", caption, re.I) or caption not in text:
                 fail("missing_visible_illustration_caption")
     return issues
 
@@ -86,11 +94,77 @@ def read_ink(probes, region, opacity, contrast_ratio):
     return worst
 
 
+def _is_large_text(font_pt, bold=False):
+    if font_pt is None:
+        return False
+    return font_pt >= 24 or (bool(bold) and font_pt >= 18)
+
+
+def contrast_floor(font_pt=None, bold=False, runs=None):
+    """WCAG overlay floor: large text (font_pt >= 24 or bold >= 18pt) uses 3.0:1; body text uses 4.5:1."""
+    if runs:
+        return 3.0 if all(_is_large_text(r.get("font_pt"), r.get("bold", False)) for r in runs) else 4.5
+    return 3.0 if _is_large_text(font_pt, bold) else 4.5
+
+
+def is_stage_exempt(slide, slide_full_rasters):
+    """Keynote role='stage' 4-condition AND gate for exempting a full_slide_raster slide."""
+    if len(slide_full_rasters) != 1:
+        return False
+    target_label = slide_full_rasters[0][0]
+    stage_pics = [
+        p for p in slide.get("asset_pictures", [])
+        if p.get("full_slide") and p.get("bound") and p.get("role") == "stage"
+        and p.get("label", f"{slide['slide']}/{p.get('shape')}") == target_label
+    ]
+    if len(stage_pics) != 1:
+        return False
+    native_fg = slide.get("native_shapes", 0) + slide.get("native_tables", 0) + slide.get("native_charts", 0)
+    if native_fg < 2:
+        return False
+    txt = re.sub(r"\s+", "", slide.get("visible_text", ""))
+    if len(txt) < 4 or re.fullmatch(r"[\d\s/.-]+", txt):
+        return False
+    return True
+
+
+_RUN_TYPO_JS = r"""() => {
+  const visible = e => e.checkVisibility({opacityProperty:true,visibilityProperty:true});
+  const textVisible = e => visible(e) || (getComputedStyle(e).display==='contents' &&
+    getComputedStyle(e).visibility==='visible' && e.parentElement && textVisible(e.parentElement));
+  const out = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node, index = 0;
+  while (node = walker.nextNode()) {
+    const e = node.parentElement, text = node.textContent.trim();
+    if (!text || !textVisible(e) || e.closest("script,style,template,defs,title,desc")) continue;
+    const svg = !!e.closest("svg");
+    if (svg && !e.closest("text")) continue;
+    const range = document.createRange(); range.selectNodeContents(node);
+    const boxes = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+    if (!boxes.length) continue;
+    const ink = svg ? null : index++;
+    const cs = getComputedStyle(e);
+    const px = parseFloat(cs.fontSize) || 0;
+    const w = parseFloat(cs.fontWeight);
+    const bold = (!Number.isNaN(w) && w >= 700) || cs.fontWeight === "bold";
+    out.push({index: ink, text, font_pt: Math.round(px * 0.75 * 10000) / 10000, bold});
+  }
+  return out;
+}"""
+
+
 def html_check(page, assets, contrast_ratio):
     scan = page.evaluate(Path(__file__).with_name("asset_scan.js").read_text(encoding="utf-8"), assets)
     issues = provenance(assets, scan["bindings"], scan["images"])
     overlays, replaced = [], set()
     if scan["runs"]:
+        typo_by_index, svg_typo = {}, []
+        if any("font_pt" not in run for run in scan["runs"]):
+            for item in page.evaluate(_RUN_TYPO_JS):
+                if item["index"] is not None:
+                    typo_by_index[item["index"]] = item
+                else:
+                    svg_typo.append(item)
         def capture():
             with Image.open(BytesIO(page.screenshot(full_page=True, animations="disabled"))) as im:
                 return im.convert("RGB")
@@ -103,6 +177,18 @@ def html_check(page, assets, contrast_ratio):
             finally:
                 mask.evaluate("node=>node.remove()")
         for run in scan["runs"]:
+            if "font_pt" in run:
+                font_pt, bold = run.get("font_pt"), bool(run.get("bold", False))
+            elif run.get("index") is not None and run["index"] in typo_by_index:
+                meta = typo_by_index[run["index"]]
+                font_pt, bold = meta["font_pt"], meta["bold"]
+            elif run.get("index") is None and svg_typo:
+                match_idx = next((i for i, item in enumerate(svg_typo) if item["text"] == run["text"]), 0)
+                meta = svg_typo.pop(match_idx)
+                font_pt, bold = meta["font_pt"], meta["bold"]
+            else:
+                font_pt, bold = None, False
+            minimum = contrast_floor(font_pt=font_pt, bold=bold)
             for picture in run["images"]:
                 ratios = []
                 for box in run["boxes"]:
@@ -113,9 +199,9 @@ def html_check(page, assets, contrast_ratio):
                             ratios.append(ratio)
                 if not ratios:
                     continue
-                measured = {"id": picture["id"], "text": run["text"][:100], "ratio": round(min(ratios), 3), "minimum": 4.5}
+                measured = {"id": picture["id"], "text": run["text"][:100], "ratio": round(min(ratios), 3), "minimum": minimum}
                 overlays.append(measured)
-                if min(ratios) < 4.5:
+                if min(ratios) < minimum:
                     issues.append({"issue": "overlay_contrast", **measured})
                 if all(intersections(b, picture["box"]) == b for b in run["boxes"]):
                     replaced.add(run["index"])
@@ -157,8 +243,9 @@ def deck_check(path, assets, slides, contrast_ratio, render_pages):
             bindings.append({"problem": "ambiguous_asset" if matches else "asset_not_found"})
         else:
             pic = matches[0]
-            pic.update(bound=True, id=asset["id"])
-            bindings.append({"text": next(s["visible_text"] for s in slides if s["slide"] == pic["slide"])})
+            pic.update(bound=True, id=asset["id"], role=asset["role"])
+            slide_data = next(s for s in slides if s["slide"] == pic["slide"])
+            bindings.append({"text": slide_data["visible_text"], "notes": slide_data.get("notes", "")})
     issues = provenance(assets, bindings, images)
     overlays, covered = [], set()
     candidates = [(n, p, t, region) for n, s in enumerate(slides) for p in s["asset_pictures"]
@@ -179,10 +266,11 @@ def deck_check(path, assets, slides, contrast_ratio, render_pages):
                 w, h = pages[0].size
                 ratio = read_ink(pages, [v*scale for v,scale in zip(region, (w,h,w,h))], 1, contrast_ratio)
                 if ratio is not None:
-                    entry = {"id": picture["id"], "slide": picture["slide"], "shape": run["shape"], "ratio": round(ratio, 3), "minimum": 4.5}
+                    minimum = contrast_floor(font_pt=run.get("font_pt"), bold=run.get("bold", False), runs=run.get("runs"))
+                    entry = {"id": picture["id"], "slide": picture["slide"], "shape": run["shape"], "ratio": round(ratio, 3), "minimum": minimum}
                     overlays.append(entry)
                     if region == run["box"]:
                         covered.add(f"{picture['slide']}/{run['shape']}")
-                    if ratio < 4.5:
+                    if ratio < minimum:
                         issues.append({"issue": "overlay_contrast", **entry})
     return {"passed": not issues, "checked": len(assets), "issues": issues, "overlays": overlays}, covered

@@ -80,10 +80,10 @@ def probe(home):
     provider = settings(home).get("image_provider", "unset")
     if provider != "unset":
         route, basis = provider, "saved preference"
-    elif "local-image" in image_skills:
-        route, basis = "local-image", "installed skill"
     elif "imagegen" in image_skills or host in {"Codex", "WorkBuddy", "Antigravity"}:
         route, basis = "host", "installed skill" if "imagegen" in image_skills else "runtime hint"
+    elif "local-image" in image_skills:
+        route, basis = "local-image", "installed skill"
     else:
         route, basis = "licensed", "source licensed imagery"
     return {"dependencies": deps, "runtime": host, "image_skills": image_skills, "image_provider": provider,

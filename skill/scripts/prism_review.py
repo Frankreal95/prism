@@ -86,7 +86,32 @@ def pdf_pages(pdf, work, word_counts=None):
     return pages
 
 
-def render_pages(path, brief, work, launch_chromium, word_counts=None):
+def _normalize_viewports(viewports):
+    if not viewports:
+        return []
+    if isinstance(viewports, str):
+        items = [part.strip() for part in viewports.split(",") if part.strip()]
+    elif (isinstance(viewports, (tuple, list)) and len(viewports) == 2
+          and all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in viewports)):
+        return [(int(viewports[0]), int(viewports[1]))]
+    else:
+        items = list(viewports)
+    sizes = []
+    for item in items:
+        if isinstance(item, str):
+            match = re.fullmatch(r"([1-9][0-9]*)[xX]([1-9][0-9]*)", item.strip())
+            if not match:
+                raise ValueError(f"invalid viewport size: {item!r}")
+            sizes.append((int(match.group(1)), int(match.group(2))))
+        elif (isinstance(item, (tuple, list)) and len(item) == 2
+              and all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in item)):
+            sizes.append((int(item[0]), int(item[1])))
+        else:
+            raise ValueError(f"invalid viewport size: {item!r}")
+    return sizes
+
+
+def render_pages(path, brief, work, launch_chromium, word_counts=None, viewports=None, medium=None):
     suffix = path.suffix.lower()
     if suffix == ".pptx":
         binary = shutil.which("soffice") or shutil.which("libreoffice")
@@ -100,18 +125,26 @@ def render_pages(path, brief, work, launch_chromium, word_counts=None):
         return pdf_pages(pdf, work, word_counts)
     if suffix != ".html":
         raise ValueError("inspect accepts an .html or .pptx artifact")
+    effective_medium = medium or (brief["axes"].get("medium") if brief and isinstance(brief.get("axes"), dict) else None)
+    vp_list = _normalize_viewports(viewports)
+    if vp_list:
+        vw, vh = vp_list[0]
+    elif effective_medium == "social":
+        vw, vh = 1080, 1440
+    else:
+        vw, vh = 1440, 900
     from playwright.sync_api import Error as BrowserError, sync_playwright
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
-            page = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=1, reduced_motion="reduce",
+            page = browser.new_page(viewport={"width": vw, "height": vh}, device_scale_factor=1, reduced_motion="reduce",
                                     service_workers="block")
             missing = []
             page.on("requestfailed", lambda req: missing.append(req.resource_type) if req.resource_type in
                     {"document","script","stylesheet","image","font","media"} else None)
             page.route("http://**/*", lambda route: route.abort())
             page.route("https://**/*", lambda route: route.abort())
-            printing = brief and brief["axes"].get("medium") == "print"
+            printing = effective_medium == "print"
             if printing:
                 page.emulate_media(media="print")
             page.goto(path.as_uri(), wait_until="load")
@@ -130,12 +163,17 @@ def render_pages(path, brief, work, launch_chromium, word_counts=None):
                 return pdf_pages(pdf, work, word_counts)
             with Image.open(BytesIO(page.screenshot(full_page=True, animations="disabled"))) as im:
                 source = im.convert("RGB")
-            pages = []
-            for y in range(0, source.height, 900):
-                pages.append(source.crop((0, y, source.width, min(source.height, y + 900))))
+            if source.height <= vh or (effective_medium == "social" and source.height <= 1600):
+                pages = [source]
+                slice_h = max(vh, source.height)
+            else:
+                slice_h = vh
+                pages = []
+                for y in range(0, source.height, slice_h):
+                    pages.append(source.crop((0, y, source.width, min(source.height, y + slice_h))))
             if word_counts is not None:
                 # Assign each rendered word to its own screen slice, including paragraphs spanning slices.
-                word_counts.extend(page.evaluate(r"""count => {
+                word_counts.extend(page.evaluate(r"""([count, sliceHeight]) => {
                     const counts = Array(count).fill(0), range = document.createRange();
                     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
                     for (let n; n = walker.nextNode();) {
@@ -143,12 +181,12 @@ def render_pages(path, brief, work, launch_chromium, word_counts=None):
                         if (e.closest('script,style,template') || !e.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
                         for (const m of n.textContent.matchAll(/[\p{Script=Han}]|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu)) {
                             range.setStart(n,m.index); range.setEnd(n,m.index+m[0].length);
-                            const r = range.getBoundingClientRect(), i = Math.floor((r.top+r.height/2+scrollY)/900);
+                            const r = range.getBoundingClientRect(), i = Math.floor((r.top+r.height/2+scrollY)/sliceHeight);
                             if (r.width && r.height && r.right > 0 && r.left < innerWidth && i >= 0 && i < count) counts[i]++;
                         }
                     }
                     return counts;
-                }""", len(pages)))
+                }""", [len(pages), slice_h]))
             return pages
         except BrowserError as exc:
             raise ValueError(f"Chromium could not render {path.name}. Check its local images, fonts and styles. {exc.message}") from exc
@@ -194,11 +232,11 @@ def make_sheet(pages):
     return sheet
 
 
-def prepare(path, brief, out_dir, launch_chromium):
+def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None):
     path = path.resolve(strict=True)
     word_counts = []
     with tempfile.TemporaryDirectory(prefix="prism-inspect-") as tmp:
-        pages = render_pages(path, brief, Path(tmp), launch_chromium, word_counts)
+        pages = render_pages(path, brief, Path(tmp), launch_chromium, word_counts, viewports=viewports, medium=medium)
     facts = []
     for i, im in enumerate(pages):
         area = im.width * im.height
@@ -287,12 +325,13 @@ def assess(path):
     checklist = []
     if disposition == "fix":
         for key, dimension in dimensions.items():
-            if dimension["score"] == 10:
-                continue
             for point in dimension["evidence"]:
-                if not point.get("action", "").strip():
+                if point.get("action", "").strip():
+                    checklist.append({"dimension": key, **point})
+                elif dimension["score"] < 9:
                     raise ValueError(f"{key} {point['cell']}: supply a rework action for this observation")
-                checklist.append({"dimension": key, **point})
+        if not checklist:
+            raise ValueError("fix disposition requires at least one rework action")
         checklist.sort(key=lambda p: (p["page"], p["cell"][1], p["cell"][0], p["dimension"]))
     groups = {}
     for point in checklist:

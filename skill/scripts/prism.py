@@ -7,7 +7,10 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from functools import lru_cache
 from io import BytesIO
@@ -61,9 +64,9 @@ def cards(key):
 # Causal queries are opt-in. The legacy lookup projection also serves the v1 snapshots.
 CAUSAL = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "principles").glob("causal-*.jsonl")}
 AXES = {"audience": ("exec", "operator", "expert", "public"), "task": ("decide", "scan", "explore", "learn", "persuade"),
-        "medium": ("live", "static", "print", "projector"), "density": ("sparse", "medium", "dense"),
+        "medium": ("live", "static", "print", "projector", "social"), "density": ("sparse", "medium", "dense"),
         "session": ("glance", "read", "daily"), "tone": ("warm", "neutral", "precise")}
-STATIC_MEDIA = ("static", "print", "projector")
+STATIC_MEDIA = ("static", "print", "projector", "social")
 WIRE_LIMIT = 2046  # at most 2047 UTF-8 bytes including the CLI newline
 BOUNDARY = {"contrast_floor": "B-contrast", "fact_coverage": "B-facts", "geometry_integrity": "B-geometry",
             "editability_or_liveness": "B-liveness", "viewport_fit": "B-viewport",
@@ -401,9 +404,12 @@ def _ranked_crafts(surface, axes_items, intent, track, limit):
     axes = dict(axes_items)
     query = frozenset(re.findall(r"\w+", intent.casefold()))
     static = axes.get("medium") in STATIC_MEDIA
+    print_precise = axes.get("medium") == "print" and axes.get("tone") == "precise"
     pool = []
     for order, entry in enumerate(craft_lexicon().values()):
         if surface not in entry["surfaces"] or "media" in entry and (surface != "html" or static):
+            continue
+        if print_precise and entry["id"] == "figure-ground-elevation":
             continue
         hints = entry["axes"]
         score = (2 * sum(value in hints.get(axis, ()) for axis, value in axes.items())
@@ -433,17 +439,73 @@ def pack_crafts(result, crafts, limit=None):
         result["craft_directives"] = packed
     return len(packed)
 
-def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None, track=None):
+def _track_profile(axes):
+    if axes.get("medium") == "social" or (
+        axes.get("audience") == "public" and axes.get("task") == "persuade" and axes.get("density") == "sparse"
+    ):
+        return "social_amplify"
+    return "instrument_distill"
+
+def format_placeholder_guard(unknowns, max_bytes=None):
+    items = [str(u).strip() for u in (unknowns or []) if str(u).strip()]
+    if not items:
+        return None
+    prefix = "Do not fabricate unknowns; mark explicitly as [TBD]: "
+    short = "Do not fabricate unknowns; mark explicitly as [TBD]."
+    encoded_len = lambda s: len(compact(s).encode("utf-8"))
+    full = prefix + "; ".join(items)
+    if max_bytes is None or encoded_len(full) <= max_bytes:
+        return full
+    if encoded_len(short) > max_bytes:
+        s = short
+        while s and encoded_len(s + "...") > max_bytes:
+            s = s[:-1]
+        return (s + "...") if s else ""
+    chosen = []
+    for item in items:
+        trial = prefix + "; ".join([*chosen, item])
+        rem = len(items) - len(chosen) - 1
+        suffix = f" (+{rem} more)" if rem else ""
+        if encoded_len(trial + suffix) <= max_bytes:
+            chosen.append(item)
+        else:
+            break
+    if chosen:
+        rem = len(items) - len(chosen)
+        suffix = f" (+{rem} more)" if rem else ""
+        cand = prefix + "; ".join(chosen) + suffix
+        if encoded_len(cand) <= max_bytes:
+            return cand
+        return prefix + "; ".join(chosen) + "..."
+    first_item = items[0]
+    lo, hi = 0, len(first_item)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if encoded_len(f"{prefix}{first_item[:mid]}...") <= max_bytes:
+            lo = mid
+        else:
+            hi = mid - 1
+    return f"{prefix}{first_item[:lo]}..." if lo > 0 else short
+
+def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None, track=None, unknowns=None):
+    print_precise = axes.get("medium") == "print" and axes.get("tone") == "precise"
     candidates = rank_mechanisms(axes, intent)
     kept, resolved = resolve_conflicts(axes, candidates)
+    if print_precise:
+        kept = [m for m in kept if m["id"] != "warm-editorial-ground"]
+        resolved = [r for r in resolved if r.get("winner") != "warm-editorial-ground"]
     shown = kept[:3]
     shown_ids = {m["id"] for m in shown}
     kept_ids = {m["id"] for m in kept}
     query = set(re.findall(r"\w+", intent.casefold()))
     lens_score = lambda c: (3 * len(shown_ids & set(c.get("mechanisms", []))) + len(kept_ids & set(c.get("mechanisms", [])))
                             + len(query & set(re.findall(r"\w+", " ".join((c["id"], c["rhetorical_intent"], c["title"])).casefold()))))
-    lenses = sorted(eligible_cards(surface, flags, evidence), key=lens_score, reverse=True)[:2]
+    eligible = eligible_cards(surface, flags, evidence)
+    if print_precise:
+        eligible = [c for c in eligible if c["id"] != "html-cinematic-launch-narrative"]
+    lenses = sorted(eligible, key=lens_score, reverse=True)[:2]
     result = {"axes": axes,
+              "track_profile": _track_profile(axes),
               "mechanisms": [{k: m[k] for k in ("id", "why", "move", "not_when")} for m in shown],
               "lenses": [{k: c[k] for k in ("id", "when_not_to_use")} for c in lenses],
               "brand": brand_digest(brand, axes, kept_ids) if brand else None, "resolved": resolved}
@@ -454,12 +516,35 @@ def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None, t
     winner_ids = {mid for ruling in resolved for mid in ruling.get("ids", [ruling["winner"]])}
     def omitted_mechanism(m):
         return None if m["id"] in winner_ids else m["id"]
-    fit(result, [pop_at("mechanisms", 2, omitted_mechanism), pop_at("lenses", 1),
-                 pop_at("ban", 1, lambda _: "brand.ban2", "brand"), pop_at("mechanisms", 1, omitted_mechanism),
-                 pop_at("lenses", 0), pop_at("ban", 0, lambda _: "brand.ban1", "brand")])
+    drop_steps = [pop_at("mechanisms", 2, omitted_mechanism), pop_at("lenses", 1),
+                  pop_at("ban", 1, lambda _: "brand.ban2", "brand"), pop_at("mechanisms", 1, omitted_mechanism),
+                  pop_at("lenses", 0), pop_at("ban", 0, lambda _: "brand.ban1", "brand")]
+    fit(result, drop_steps)
+    full_guard = format_placeholder_guard(unknowns)
+    if full_guard:
+        key_bytes = len(',"placeholder_guard":')
+        if wire_size({**result, "placeholder_guard": full_guard}) > WIRE_LIMIT:
+            for ruling in resolved:
+                ruling.pop("note", None)
+        room = WIRE_LIMIT - wire_size(result) - key_bytes
+        min_guard = format_placeholder_guard(unknowns, max_bytes=60)
+        if room < len(compact(min_guard).encode("utf-8")):
+            result["placeholder_guard"] = min_guard
+            fit(result, drop_steps)
+            base_size = wire_size({k: v for k, v in result.items() if k != "placeholder_guard"})
+            room = WIRE_LIMIT - base_size - key_bytes
+        guard = format_placeholder_guard(unknowns, max_bytes=min(240, max(0, room)))
+        if guard and wire_size({**result, "placeholder_guard": guard}) <= WIRE_LIMIT:
+            result["placeholder_guard"] = guard
     note = companion("prism_ledger").avoid_recent(companion("prism_env").state_home())
-    if note and wire_size({**result, "avoid_recent": note}) <= WIRE_LIMIT:
-        result["avoid_recent"] = note
+    if note:
+        if wire_size({**result, "avoid_recent": note}) > WIRE_LIMIT and any("note" in r for r in resolved):
+            trimmed_r = [{k: v for k, v in r.items() if k != "note"} for r in resolved]
+            if wire_size({**result, "resolved": trimmed_r, "avoid_recent": note}) <= WIRE_LIMIT:
+                for ruling in resolved:
+                    ruling.pop("note", None)
+        if wire_size({**result, "avoid_recent": note}) <= WIRE_LIMIT:
+            result["avoid_recent"] = note
     # Crafts take only leftover bytes. Ruling notes yield to them only if doing so admits more crafts.
     crafts = select_craft_directives(surface, axes, intent, track)
     before_count = pack_crafts(dict(result), crafts)
@@ -468,6 +553,12 @@ def lookup_axes(surface, axes, intent="", flags="", brand=None, evidence=None, t
         if pack_crafts(trimmed, crafts) > before_count:
             for ruling in resolved:
                 ruling.pop("note", None)
+            before_count = pack_crafts(dict(result), crafts)
+    if (0 < before_count < min(5, len(crafts)) and len(result["mechanisms"]) == 3
+            and result["mechanisms"][2]["id"] in winner_ids):
+        collapsed = {**result, "mechanisms": result["mechanisms"][:2]}
+        if pack_crafts(collapsed, crafts) >= min(5, len(crafts)):
+            result["mechanisms"].pop(2)
     pack_crafts(result, crafts)
     return result
 
@@ -521,10 +612,14 @@ def salient_foreground(fg, bg, size):
     prominent = size >= 24 or (size >= 16 and max(rgb) - min(rgb) >= 32)
     return prominent and contrast_ratio(fg, bg) >= (3 if size >= 24 else 4.5)
 
+def _is_accent_color(hex_color):
+    rgb = bytes.fromhex(hex_color[1:])
+    return max(rgb) - min(rgb) >= 32 and companion("prism_color").hex_oklch(hex_color)[1] >= 0.03
+
 def area_stats(counts):
     total = sum(counts.values())
     shares = {k: round(v / total, 6) for k, v in counts.most_common()} if total else {}
-    accent = sum(v for k, v in counts.items() if max(bytes.fromhex(k[1:])) - min(bytes.fromhex(k[1:])) >= 32)
+    accent = sum(v for k, v in counts.items() if _is_accent_color(k))
     return dict(ui_color_shares=shares, ui_accent_share=round(accent / total, 6) if total else 0,
                 neutral_share=round(1 - accent / total, 6) if total else 0)
 
@@ -669,13 +764,15 @@ def deck(path, visible_only=False, asset_scan=False):
         occupied = Image.new("1", canvas.size)
         runs, tables, charts, paragraphs, slide_sizes = [], [], [], [], []
         visible_lines = []
+        drawn_texts = []
         asset_pictures, asset_text = [], []
         if asset_scan and image_bg:
-            asset_pictures.append(dict(id="background", shape="background", slide=index, box=[0,0,1,1], order=-1, bound=False))
+            asset_pictures.append(dict(id="background", shape="background", slide=index, box=[0,0,1,1], order=-1,
+                                       bound=False, full_slide=True, label=f"{index}/background"))
         fills, fonts, counts = Counter(), Counter(), Counter()
         title_shape = slide.shapes.title
         title = title_shape.text if title_shape is not None else ""
-        def visit(shapes, project=lambda x, y: (x, y), parent_visible=slide_visible):
+        def visit(shapes, project=lambda x, y: (x, y), parent_visible=slide_visible, group_ancestors=()):
             nonlocal borders, rasters, first_view_anchors
             for shape in shapes:
                 counts["shapes"] += 1
@@ -694,7 +791,7 @@ def deck(path, visible_only=False, asset_scan=False):
                         u = (u-xf.chOff.x)*width_emu/(xf.chExt.cx or 1)
                         v = (v-xf.chOff.y)*height_emu/(xf.chExt.cy or 1)
                         return point(width_emu-u if xf.flipH else u, height_emu-v if xf.flipV else v)
-                    visit(shape.shapes, group_point, shown)
+                    visit(shape.shapes, group_point, shown, group_ancestors + (id(shape._element),))
                     continue
                 xs, ys = zip(*(point(u, v) for u in (0, width_emu) for v in (0, height_emu)))
                 x, y, w, h = min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)
@@ -706,12 +803,49 @@ def deck(path, visible_only=False, asset_scan=False):
                 props = shape._element
                 fill = None if props.xpath("./p:spPr/a:noFill") else color(first(props, "./p:spPr/a:solidFill|./p:style/a:fillRef"), palette, None)
                 picture = shape.shape_type == ST.PICTURE or bool(props.xpath("./p:blipFill/a:blip|./p:spPr/a:blipFill/a:blip"))
+                cur_id = id(props)
+                solid_node = None if props.xpath("./p:spPr/a:noFill") else first(props, "./p:spPr/a:solidFill")
+                blip_node = first(props, "./p:blipFill/a:blip|./p:spPr/a:blipFill/a:blip")
+                style_fill = None
+                if solid_node is None and blip_node is None and not props.xpath("./p:spPr/a:noFill|./p:spPr/a:gradFill|./p:spPr/a:pattFill"):
+                    fr = first(props, "./p:style/a:fillRef")
+                    if fr is not None and fr.get("idx", "0") != "0":
+                        style_fill = fr
+                is_full_slide_raster = (
+                    picture and x <= tol and y <= tol and x+w >= width-tol and y+h >= height-tol
+                    and any(raster_fill(props, p, slide.part) for p in ("./p:blipFill", "./p:spPr/a:blipFill"))
+                )
+                opaque_blocker = False
+                if shown and w > 0 and h > 0 and not is_full_slide_raster and not props.tag.endswith("cxnSp") and shape.shape_type != ST.LINE:
+                    if solid_node is not None:
+                        alpha_vals = solid_node.xpath("./*/a:alpha/@val")
+                        opaque_blocker = (int(alpha_vals[0]) / 100000 if alpha_vals else 1.0) >= 0.85
+                    elif blip_node is not None:
+                        alpha_vals = blip_node.xpath("./a:alphaModFix/@amt")
+                        opaque_blocker = (int(alpha_vals[0]) / 100000 if alpha_vals else 1.0) >= 0.85
+                    elif style_fill is not None:
+                        alpha_vals = style_fill.xpath("./*/a:alpha/@val")
+                        opaque_blocker = (int(alpha_vals[0]) / 100000 if alpha_vals else 1.0) >= 0.85
+                if opaque_blocker:
+                    for prev_label, (px0, py0, px1, py1), prev_id, prev_anc in drawn_texts:
+                        if prev_id in group_ancestors or cur_id in prev_anc:
+                            continue
+                        ix = max(0, min(px1, x + w) - max(px0, x))
+                        iy = max(0, min(py1, y + h) - max(py0, y))
+                        prev_area = (px1 - px0) * (py1 - py0)
+                        if prev_area > 0 and (ix * iy) / prev_area >= 0.35:
+                            geometry.append([prev_label, "occluded_by", label])
+                if shown and shape.has_text_frame and shape.text.strip() and w > 0 and h > 0:
+                    drawn_texts.append((label, (x, y, x + w, y + h), cur_id, group_ancestors))
+                asset_text_entry = None
                 if asset_scan and on_slide:
                     entry = dict(shape=shape.name, slide=index, box=[x/width,y/height,(x+w)/width,(y+h)/height],
                                  order=counts["shapes"])
                     if picture and any(raster_fill(props, xp, slide.part) for xp in ("./p:blipFill","./p:spPr/a:blipFill")):
-                        asset_pictures.append(dict(id=label, bound=False, **entry))
+                        asset_pictures.append(dict(id=label, bound=False, full_slide=bool(is_full_slide_raster),
+                                                   label=label, **entry))
                     if shape.has_table or shape.has_chart or (shape.has_text_frame and shape.text.strip()):
+                        asset_text_entry = entry
                         asset_text.append(entry)
                 box = [round(x/width*canvas.width), round(y/height*canvas.height),
                        round((x+w)/width*canvas.width)-1, round((y+h)/height*canvas.height)-1]
@@ -732,8 +866,7 @@ def deck(path, visible_only=False, asset_scan=False):
                                and shape.shape_type not in (ST.LINE, ST.FREEFORM) and w >= width*0.13 and h >= height*0.12)
                 if picture:
                     counts["images"] += 1
-                    if (x <= tol and y <= tol and x+w >= width-tol and y+h >= height-tol
-                            and any(raster_fill(props, path, slide.part) for path in ("./p:blipFill", "./p:spPr/a:blipFill"))):
+                    if is_full_slide_raster:
                         rasters += 1
                         geometry.append([label, "full_slide_raster"])
                 elif shape.has_table or shape.has_chart or shape.has_text_frame or shape.shape_type in (ST.LINE, ST.FREEFORM):
@@ -765,7 +898,13 @@ def deck(path, visible_only=False, asset_scan=False):
                         if on_slide:
                             visible_lines.extend(chart_labels(space, s, series[-1]))
                     charts.append(series)
-                for frame, back in frames:
+                shape_runs = []
+                for frame_idx, (frame, back) in enumerate(frames):
+                    nowrap = False
+                    if shown and shape.has_text_frame and not shape.has_table and frame_idx == 0:
+                        body_pr = first(frame._txBody, "./a:bodyPr")
+                        nowrap = (frame.word_wrap is False) or (body_pr is not None and body_pr.get("wrap") == "none")
+                    nowrap_reported = False
                     for p in frame.paragraphs:
                         if not shape.has_table:
                             paragraphs.append(p.text)
@@ -777,7 +916,26 @@ def deck(path, visible_only=False, asset_scan=False):
                         styles = [first(p._p, "./a:pPr/a:defRPr"), first(frame._txBody, "./a:lstStyle/"+level),
                                   first(base._element, "./p:txBody/a:lstStyle/"+level) if base is not None else None,
                                   first(master._element, "./p:txStyles/p:"+role+"Style/"+level)]
+                        para_lines = [0.0] if nowrap and not nowrap_reported else None
+                        narrow_chars = " iIl1|!.,;:'\"()[]{}"
+                        def _seg_width_pt(seg, pt):
+                            w_pt = 0.0
+                            for ch in seg:
+                                if CJK.match(ch):
+                                    w_pt += 1.0 * pt
+                                elif ch in narrow_chars:
+                                    w_pt += 0.30 * pt
+                                else:
+                                    w_pt += 0.58 * pt
+                            return w_pt
                         for run in p.runs:
+                            if para_lines is not None and run.text:
+                                r_chain = [n for n in [first(run._r, "./a:rPr"), *styles] if n is not None]
+                                r_size = next((int(n.get("sz"))/100 for n in r_chain if n.get("sz")), 18)
+                                for seg_i, seg in enumerate(run.text.split("\n")):
+                                    if seg_i > 0:
+                                        para_lines.append(0.0)
+                                    para_lines[-1] += _seg_width_pt(seg, r_size)
                             if not run.text.strip():
                                 continue
                             if visible_only and on_slide:
@@ -789,6 +947,8 @@ def deck(path, visible_only=False, asset_scan=False):
                             for n in reversed(chain):
                                 fg = color(first(n, "./a:solidFill"), palette, fg)
                             size = next((int(n.get("sz"))/100 for n in chain if n.get("sz")), 18)
+                            bold_val = next((n.get("b") for n in chain if n.get("b") is not None), None)
+                            shape_runs.append(dict(font_pt=size, bold=bold_val in ("1", "true")))
                             ea = next((v for n in chain for v in n.xpath("./a:ea/@typeface") if v.strip()), None)
                             if ea in ("+mn-ea", "+mj-ea"):
                                 family = "minorFont" if ea == "+mn-ea" else "majorFont"
@@ -804,6 +964,19 @@ def deck(path, visible_only=False, asset_scan=False):
                             slide_sizes.append(size)
                             fonts[fg] += len(run.text)
                             runs.append(dict(text=run.text, font_pt=size, color=fg, east_asian_font=ea))
+                        if para_lines is not None and p.text.strip():
+                            if max(para_lines) == 0.0:
+                                fallback_size = next((int(n.get("sz"))/100 for n in styles if n is not None and n.get("sz")), 18)
+                                for seg in p.text.split("\n"):
+                                    para_lines.append(_seg_width_pt(seg, fallback_size))
+                            max_line_emu = max(para_lines) * 12700
+                            if (w > 0 and max_line_emu > w * 1.08) or (x + max_line_emu > width + tol):
+                                geometry.append([label, "text_overflow_nowrap", p.text.strip()[:60]])
+                                nowrap_reported = True
+                if asset_text_entry is not None and shape_runs:
+                    asset_text_entry["runs"] = shape_runs
+                    asset_text_entry["font_pt"] = min(r["font_pt"] for r in shape_runs)
+                    asset_text_entry["bold"] = all(r["bold"] for r in shape_runs)
         visit(slide.shapes)
         notes = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
         notes = notes.text if notes is not None else ""
@@ -869,6 +1042,18 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   const textVisible = e => visible(e) || (getComputedStyle(e).display==='contents' &&
     getComputedStyle(e).visibility==='visible' && e.parentElement && textVisible(e.parentElement));
   const style = e => getComputedStyle(e), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const srOnly = e => {
+    for (let p = e; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.matches && p.matches('.sr-only,.visually-hidden')) return true;
+      const s = style(p);
+      if (s.display === 'contents') continue;
+      const r = p.getBoundingClientRect();
+      if (r.width <= 1 && r.height <= 1 &&
+          (s.clip !== 'auto' || s.clipPath !== 'none' || s.overflow === 'hidden' || s.overflowX === 'hidden' || s.overflowY === 'hidden'))
+        return true;
+    }
+    return false;
+  };
   const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const colors = new Map(), margins = new Set(), rects = [], runs = [], lines=[];
   const anchorSamples=[], sections=[];
@@ -900,7 +1085,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   let node;
   while (node=walker.nextNode()) {
     const e=node.parentElement, text=node.textContent.trim();
-    if (e.closest('svg,script,style,template') || !textVisible(e)) continue;
+    if (e.closest('svg,script,style,template') || !textVisible(e) || srOnly(e)) continue;
     const range=document.createRange(); range.selectNodeContents(node);
     const boxes=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0);
     if (!boxes.length) continue;
@@ -928,6 +1113,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
       }
     }
     for (let p=e;p;p=p.parentElement) {
+      if (srOnly(p)) continue;
       const s=style(p);
       if ([s.marginTop,s.marginLeft,s.marginBottom,s.marginRight].some(v=>parseFloat(v)<0)) margins.add(p);
     }
@@ -940,6 +1126,128 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
       const b=rects[j], dx=Math.min(a.r.right,b.r.right)-Math.max(a.r.left,b.r.left);
       if (a.e!==b.e && dx>2 && Math.min(a.r.bottom,b.r.bottom)-b.r.top>2)
         overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
+    }
+  }
+  const segBox = (x1, y1, x2, y2, bx0, by0, bx1, by1) => {
+    let t0 = 0, t1 = 1;
+    const dx = x2 - x1, dy = y2 - y1;
+    for (const [p, q] of [[-dx, x1 - bx0], [dx, bx1 - x1], [-dy, y1 - by0], [dy, by1 - y1]]) {
+      if (Math.abs(p) < 1e-9) {
+        if (q < 0) return null;
+      } else {
+        const r = q / p;
+        if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+        else { if (r < t0) return null; if (r < t1) t1 = r; }
+      }
+    }
+    return t0 <= t1 ? [t0, t1] : null;
+  };
+  const svgGeomHit = (g, tag, tr, hasFill, hasStroke) => {
+    const ctm = g.getScreenCTM && g.getScreenCTM();
+    if (!ctm) return false;
+    const det = ctm.a * ctm.d - ctm.b * ctm.c;
+    if (Math.abs(det) < 1e-9) return false;
+    const inv = ctm.inverse();
+    const mx = Math.min(tr.width * 0.15, 2);
+    const my = Math.min(tr.height * 0.25, Math.max(2, tr.height * 0.22));
+    const x0 = tr.left + mx, x1 = tr.right - mx, y0 = tr.top + my, y1 = tr.bottom - my;
+    const cols = Math.min(13, Math.max(3, Math.ceil((x1 - x0) / 6) + 1));
+    const rows = Math.min(7, Math.max(3, Math.ceil((y1 - y0) / 4) + 1));
+    for (let r = 0; r < rows; r++) {
+      const y = rows === 1 ? (y0 + y1) / 2 : y0 + (y1 - y0) * r / (rows - 1);
+      for (let c = 0; c < cols; c++) {
+        const x = cols === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * c / (cols - 1);
+        const pt = new DOMPoint(x, y).matrixTransform(inv);
+        if (hasFill && g.isPointInFill && g.isPointInFill(pt)) return true;
+        if (hasStroke && g.isPointInStroke && g.isPointInStroke(pt)) return true;
+      }
+    }
+    if (!hasStroke || !g.isPointInStroke) return false;
+    if (tag === 'line') {
+      const p1 = new DOMPoint(g.x1.baseVal.value, g.y1.baseVal.value).matrixTransform(ctm);
+      const p2 = new DOMPoint(g.x2.baseVal.value, g.y2.baseVal.value).matrixTransform(ctm);
+      const span = segBox(p1.x, p1.y, p2.x, p2.y, x0, y0, x1, y1);
+      if (span) {
+        for (const u of [span[0], (span[0] + span[1]) / 2, span[1]]) {
+          const vp = new DOMPoint(p1.x + (p2.x - p1.x) * u, p1.y + (p2.y - p1.y) * u);
+          if (g.isPointInStroke(vp.matrixTransform(inv))) return true;
+        }
+      }
+      return false;
+    }
+    if (typeof g.getTotalLength === 'function') {
+      const total = g.getTotalLength();
+      if (total > 0) {
+        const steps = Math.min(240, Math.max(24, Math.ceil(total / 4)));
+        let prev = null;
+        for (let k = 0; k <= steps; k++) {
+          const q = g.getPointAtLength(total * k / steps);
+          const vp = new DOMPoint(q.x, q.y).matrixTransform(ctm);
+          if (vp.x >= x0 && vp.x <= x1 && vp.y >= y0 && vp.y <= y1 && g.isPointInStroke(q)) return true;
+          if (prev) {
+            const span = segBox(prev.x, prev.y, vp.x, vp.y, x0, y0, x1, y1);
+            if (span) {
+              const u = (span[0] + span[1]) / 2;
+              const mid = new DOMPoint(prev.x + (vp.x - prev.x) * u, prev.y + (vp.y - prev.y) * u);
+              if (g.isPointInStroke(mid.matrixTransform(inv))) return true;
+            }
+          }
+          prev = vp;
+        }
+      }
+    }
+    return false;
+  };
+  for (const svg of document.querySelectorAll('svg')) {
+    if (!visible(svg) || svg.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+    const sr = svg.getBoundingClientRect();
+    if (sr.width <= 0 || sr.height <= 0) continue;
+    const svgTexts = [];
+    for (const t of svg.querySelectorAll('text,tspan')) {
+      if (!visible(t) || t.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+      if (t.tagName.toLowerCase() === 'text' && t.querySelector('tspan')) continue;
+      const txt = (t.textContent || '').trim();
+      if (!txt) continue;
+      const tr = t.getBoundingClientRect();
+      if (tr.width > 1 && tr.height > 1) svgTexts.push({t, tr, txt});
+    }
+    if (!svgTexts.length) continue;
+    const svgShapes = [];
+    for (const g of svg.querySelectorAll('rect,line,path,polyline,polygon,circle,ellipse')) {
+      if (!visible(g) || g.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+      const gs = style(g), tag = g.tagName.toLowerCase();
+      const hasFill = tag !== 'line' && gs.fill !== 'none' && rgba(gs.fill)[3] * Number(gs.fillOpacity) > 0;
+      const hasStroke = gs.stroke !== 'none' && parseFloat(gs.strokeWidth) > 0 && rgba(gs.stroke)[3] * Number(gs.strokeOpacity) > 0;
+      if (!hasFill && !hasStroke) continue;
+      const gr = g.getBoundingClientRect();
+      if (tag === 'rect' && gr.width >= sr.width * 0.9 && gr.height >= sr.height * 0.9) continue;
+      const ctm = g.getScreenCTM && g.getScreenCTM();
+      const scale = ctm ? Math.max(Math.hypot(ctm.a, ctm.b), Math.hypot(ctm.c, ctm.d), 1) : 1;
+      const pad = hasStroke ? Math.max((parseFloat(gs.strokeWidth) || 0) * scale, 1) / 2 : 0;
+      const box = {left: gr.left - pad, right: gr.right + pad, top: gr.top - pad, bottom: gr.bottom + pad};
+      if (box.right - box.left <= 0 || box.bottom - box.top <= 0) continue;
+      svgShapes.push({g, tag, gr, box, hasFill, hasStroke});
+    }
+    for (const {t, tr, txt} of svgTexts) {
+      for (const {g, tag, gr, box, hasFill, hasStroke} of svgShapes) {
+        const dx = Math.min(tr.right, box.right) - Math.max(tr.left, box.left);
+        const dy = Math.min(tr.bottom, box.bottom) - Math.max(tr.top, box.top);
+        const thin = (box.right - box.left) < 4 || (box.bottom - box.top) < 4;
+        if (!((dx > 2 && dy > 2) || (thin && dx > 0 && dy > 0 && (dx > 2 || dy > 2)))) continue;
+        if (tag === 'rect') {
+          const precedes = Boolean(g.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const contained = tr.left >= gr.left - 2 && tr.right <= gr.right + 2 &&
+                            tr.top >= gr.top - 2 && tr.bottom <= gr.bottom + 2;
+          if (precedes && contained) continue;
+          if (hasFill || svgGeomHit(g, tag, tr, false, hasStroke)) {
+            overlaps.push([txt.slice(0, 60), 'svg:' + tag + (g.id ? '#' + g.id : '')]);
+            break;
+          }
+        } else if (svgGeomHit(g, tag, tr, hasFill, hasStroke)) {
+          overlaps.push([txt.slice(0, 60), 'svg:' + tag + (g.id ? '#' + g.id : '')]);
+          break;
+        }
+      }
     }
   }
   const items = sel => [...document.querySelectorAll(sel)].filter(visible).map(e=>e.innerText ?? e.textContent);
@@ -1289,7 +1597,11 @@ def _primary_html_scan(page, action, medium, assets, styles, grid=None, picks=()
 def html(path, action, medium=None, assets=None, viewports=None, query="", grid=None, picks=()):
     from playwright.sync_api import Error, sync_playwright
     check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
-    sizes = viewports or (SCREEN_VIEWPORTS if check_fit else SCREEN_VIEWPORTS[:1])
+    sizes = viewports or (
+        [(794, 1123)] if medium == "print"
+        else [(1080, 1440)] if medium == "social"
+        else (SCREEN_VIEWPORTS if check_fit else SCREEN_VIEWPORTS[:1])
+    )
     uri = path.resolve().as_uri() + ("?" + query if query else "")
     fits = []
     with sync_playwright() as pw:
@@ -1363,6 +1675,30 @@ def extract_ir(path):
     bullets = re.findall(r"^\s*(?:[-*+•]|\d+[.)])[ \t]+(.+)", source, re.M)
     return document_ir([re.sub(r"^(?:#{1,6}|[-*+•]|\d+[.)])\s+", "", s.strip()) for s in source.splitlines()], headings, bullets)
 
+def compute_baseline_triage(raw):
+    slides = raw.get("slides", [])
+    counts = [s["native_shapes"] for s in slides]
+    avg = sum(counts) / len(slides) if slides else 0.0
+    max_slide_shapes = max(counts, default=0)
+    native_tables = sum(s.get("native_tables", 0) for s in slides)
+    native_charts = sum(s.get("native_charts", 0) for s in slides)
+    rich_slides = sum(1 for c in counts if c >= 8)
+    oob = sum(1 for item in raw.get("geometry", []) if len(item) >= 2 and item[1] == "out_of_bounds")
+    rasters = raw.get("full_slide_rasters", 0)
+    metrics = (f"avg native_shapes={avg:.1f}, max_slide_shapes={max_slide_shapes}, "
+               f"native_tables={native_tables}, native_charts={native_charts}, "
+               f"full_slide_rasters={rasters}, out_of_bounds={oob}")
+    dense_enough = avg >= 18 or (max_slide_shapes >= 18 and (native_tables >= 1 or native_charts >= 1 or rich_slides >= 2))
+    if rasters == 0 and oob == 0 and dense_enough:
+        return {"recommended_track": "elevate_in_place", "reason": (
+            f"{metrics}: the source already encodes a dense native spatial topology; preserve its layout, "
+            "semantic colors and information density in place instead of rebuilding.")}
+    return {"recommended_track": "rebuild", "reason": (
+        f"{metrics}: the source lacks a rich, clean native structure (needs avg native_shapes >= 18 "
+        "or max_slide_shapes >= 18 with tables/charts/multi-slide density, no full-slide rasters, "
+        "no out-of-bounds shapes); rebuild the layout.")}
+
+
 def deconstruct(path, grid=None, picks=()):
     color = companion("prism_color")
     coords = [color.parse_pick(p) for p in (picks or ())]
@@ -1385,9 +1721,11 @@ def deconstruct(path, grid=None, picks=()):
     if path.suffix.lower() == ".pptx":
         if grid is not None or coords:
             raise ValueError("--grid and --pick require an image, .html or URL input")
+        raw = deck(path)
         keys = ("slide","shape_count","native_shapes","native_tables","native_charts","media_images","whitespace_estimate",
                 "background_fill","dominant_fills","dominant_font_colors","missing_ea")
-        return {"slides":[{k:s[k] for k in keys} for s in deck(path)["slides"]]}
+        return {"slides":[{k:s[k] for k in keys} for s in raw["slides"]],
+                "baseline_triage": compute_baseline_triage(raw)}
     if path.suffix.lower() in color.IMAGE_SUFFIXES:
         from PIL import Image
         if not path.exists():
@@ -1512,9 +1850,19 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         notes = "\n".join(s["notes"] for s in d["slides"])
         errors, sizes, telemetry = d["contrast"], d["sizes"], d["telemetry"]
         if assets is not None:
-            d["assets"], covered = companion("prism_assets").deck_check(
+            assets_mod = companion("prism_assets")
+            d["assets"], covered = assets_mod.deck_check(
                 path, assets, d["slides"], contrast_ratio, companion("prism_review").render_pages)
             errors = [err for err in errors if err["location"] not in covered]
+            exempted = set()
+            for slide in d["slides"]:
+                prefix = f"{slide['slide']}/"
+                slide_rasters = [g for g in d["geometry"] if len(g) >= 2 and g[1] == "full_slide_raster" and g[0].startswith(prefix)]
+                if assets_mod.is_stage_exempt(slide, slide_rasters):
+                    exempted.add(slide_rasters[0][0])
+            if exempted:
+                d["geometry"] = [g for g in d["geometry"] if not (len(g) >= 2 and g[1] == "full_slide_raster" and g[0] in exempted)]
+                d["full_slide_rasters"] = max(0, d["full_slide_rasters"] - len(exempted))
         geometry = dict(passed=not d["geometry"], issues=d["geometry"], full_slide_rasters=d["full_slide_rasters"])
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
         live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
@@ -1560,7 +1908,7 @@ def signals(path, d, shares, report):
     """Scenario-free measurements that diagnostics compare against scenario-dependent thresholds."""
     t = report["aesthetic_telemetry"]
     hsv = {k: colorsys.rgb_to_hsv(*(v / 255 for v in bytes.fromhex(k[1:]))) for k in shares}
-    chroma = {k: share for k, share in shares.items() if max(bytes.fromhex(k[1:])) - min(bytes.fromhex(k[1:])) >= 32}
+    chroma = {k: share for k, share in shares.items() if _is_accent_color(k)}
     buckets = Counter()
     for k, share in chroma.items():
         buckets[int(hsv[k][0] * 12) % 12] += share
@@ -1596,7 +1944,11 @@ def signals(path, d, shares, report):
                    gradient_count=d["gradient_count"], legend_charts=None, layout_repeat_run=None)
     # Assess titles against the evidence in their own slide or section. Periods alone aren't quantities.
     quantitative_titles = [title for title, body in sections if METRIC.search(PERIOD.sub("", REFERENCE_NUMBER.sub("", body)))]
-    out.update(words_per_view=round(t["word_count"] / views, 1), primary_anchor_count=d["primary_anchor_count"],
+    raw_text = "\n".join(s["text"] for s in d["slides"]) if path.suffix.lower() == ".pptx" else "\n".join(d["lines"])
+    cjk_chars = len(re.findall(r"[\u3400-\u9fff]", raw_text))
+    latin_words = len(re.findall(r"[^\W_\u3400-\u9fff]+", raw_text))
+    effective_words = latin_words + 0.5 * cjk_chars
+    out.update(words_per_view=round(effective_words / max(views, 1), 1), primary_anchor_count=d["primary_anchor_count"],
                topic_title_share=(round(sum(not re.search(r"\d", s) for s in quantitative_titles) / len(quantitative_titles), 3)
                                  if quantitative_titles else None),
                emoji_heading_count=sum(bool(EMOJI.search(s)) for s in titles))
@@ -1810,18 +2162,131 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     result = {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
               "findings": findings, "waived": waived, "omitted": []}
     if path.suffix.lower() == ".pptx":
-        avg = sum(s["native_shapes"] for s in raw["slides"]) / len(raw["slides"]) if raw["slides"] else 0.0
-        oob = sum(1 for item in raw["geometry"] if len(item) >= 2 and item[1] == "out_of_bounds")
-        metrics = f"avg native_shapes={avg:.1f}, full_slide_rasters={raw['full_slide_rasters']}, out_of_bounds={oob}"
-        if avg >= 18 and raw["full_slide_rasters"] == 0 and oob == 0:
-            result["baseline_triage"] = {"recommended_track": "elevate_in_place", "reason": (
-                f"{metrics}: the source already encodes a dense native spatial topology; preserve its layout, "
-                "semantic colors and information density in place instead of rebuilding.")}
-        else:
-            result["baseline_triage"] = {"recommended_track": "rebuild", "reason": (
-                f"{metrics}: the source lacks a rich, clean native structure (needs avg native_shapes >= 18, "
-                "no full-slide rasters, no out-of-bounds shapes); rebuild the layout.")}
+        result["baseline_triage"] = compute_baseline_triage(raw)
     return result
+
+
+def adapt(target, path, out, size="1080x1440", grayscale=False):
+    """Export an HTML artifact to social PNG (2x LANCZOS + safe-zone check) or print PDF (+ optional grayscale PNG)."""
+    if target not in ("social", "print"):
+        raise ValueError(f"Unknown adapt target {target!r}; expected social or print")
+    path, out = Path(path), Path(out)
+    if path.suffix.lower() not in (".html", ".htm"):
+        raise ValueError("adapt accepts an .html input")
+    if not path.is_file():
+        raise ValueError(f"adapt input not found: {path}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    from PIL import Image
+    from playwright.sync_api import sync_playwright
+    uri = path.resolve().as_uri()
+    if target == "social":
+        match = re.fullmatch(r"([1-9][0-9]*)[xX]([1-9][0-9]*)", str(size).strip())
+        if not match:
+            raise ValueError(f"--size expects WxH (e.g. 1080x1440); got {size!r}")
+        width, height = map(int, match.groups())
+        margin_x, margin_y = round(width * 0.04), round(height * 0.04)
+        with sync_playwright() as pw:
+            browser = launch_chromium(pw)
+            try:
+                context = browser.new_context(
+                    viewport={"width": width, "height": height},
+                    device_scale_factor=2,
+                    reduced_motion="reduce",
+                )
+                try:
+                    page = context.new_page()
+                    page.goto(uri, wait_until="load")
+                    page.evaluate("document.fonts.ready")
+                    safe_zone = page.evaluate("""([w, h, mx, my]) => {
+                      const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+                      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                      const violations = [];
+                      for (let n; (n = walker.nextNode()); ) {
+                        const e = n.parentElement, txt = n.textContent.trim();
+                        if (!txt || !e || e.closest('script,style,template,.sr-only,.visually-hidden') || !visible(e)) continue;
+                        const range = document.createRange(); range.selectNodeContents(n);
+                        for (const r of range.getClientRects()) {
+                          if (r.width <= 1 || r.height <= 1) continue;
+                          if (r.left < mx) violations.push({text: txt.slice(0, 48), edge: 'left', px: Math.round(r.left)});
+                          else if (r.right > w - mx) violations.push({text: txt.slice(0, 48), edge: 'right', px: Math.round(w - r.right)});
+                          if (r.top < my) violations.push({text: txt.slice(0, 48), edge: 'top', px: Math.round(r.top)});
+                          else if (r.bottom > h - my) violations.push({text: txt.slice(0, 48), edge: 'bottom', px: Math.round(h - r.bottom)});
+                          if (violations.length >= 20) break;
+                        }
+                        if (violations.length >= 20) break;
+                      }
+                      const scrollW = Math.max(document.body.scrollWidth, document.documentElement.scrollWidth);
+                      const scrollH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+                      const overflow_x = scrollW > w + 1, overflow_y = scrollH > h + 1;
+                      return {
+                        passed: !violations.length && !overflow_x && !overflow_y,
+                        margin_px: {x: mx, y: my},
+                        overflow_x, overflow_y,
+                        scroll_size: [scrollW, scrollH],
+                        violations,
+                      };
+                    }""", [width, height, margin_x, margin_y])
+                    png = page.screenshot(animations="disabled")
+                finally:
+                    context.close()
+            finally:
+                browser.close()
+        with Image.open(BytesIO(png)) as im:
+            rendered = im.convert("L") if grayscale else im.convert("RGB")
+            final = rendered.resize((width, height), Image.Resampling.LANCZOS)
+            final.save(out, format="PNG")
+        return {"target": "social", "input": str(path.resolve()), "out": str(out.resolve()),
+                "size": [width, height], "render_scale": 2, "grayscale": bool(grayscale),
+                "safe_zone": safe_zone}
+
+    grayscale_pngs = []
+    with sync_playwright() as pw:
+        browser = launch_chromium(pw)
+        try:
+            context = browser.new_context(
+                viewport={"width": 794, "height": 1123},
+                device_scale_factor=1,
+                reduced_motion="reduce",
+            )
+            try:
+                page = context.new_page()
+                page.emulate_media(media="print")
+                page.goto(uri, wait_until="load")
+                page.evaluate("document.fonts.ready")
+                png_direct = out.suffix.lower() == ".png" and grayscale
+                with tempfile.TemporaryDirectory(prefix="prism-adapt-") as tmp:
+                    pdf_path = Path(tmp) / "print.pdf" if png_direct else out
+                    page.pdf(path=str(pdf_path), print_background=True, prefer_css_page_size=True)
+                    if grayscale:
+                        pdftoppm = shutil.which("pdftoppm")
+                        if pdftoppm:
+                            prefix = Path(tmp) / "page"
+                            subprocess.run([pdftoppm, "-r", "150", "-png", str(pdf_path), str(prefix)],
+                                           check=True, timeout=120, capture_output=True, text=True)
+                            rendered_pages = sorted(Path(tmp).glob("page-*.png"),
+                                                    key=lambda p: int(p.stem.split("-")[-1]))
+                        else:
+                            fallback_png = Path(tmp) / "page-1.png"
+                            fallback_png.write_bytes(page.screenshot(full_page=True, animations="disabled"))
+                            rendered_pages = [fallback_png]
+                        for idx, rp in enumerate(rendered_pages, 1):
+                            if png_direct:
+                                dest = out if idx == 1 else out.with_name(f"{out.stem}_p{idx}.png")
+                            else:
+                                dest = (out.with_suffix(".gray.png") if len(rendered_pages) == 1
+                                        else out.with_name(f"{out.stem}.gray_p{idx}.png"))
+                            with Image.open(rp) as im:
+                                im.convert("L").save(dest, format="PNG")
+                            grayscale_pngs.append(str(dest.resolve()))
+            finally:
+                context.close()
+        finally:
+            browser.close()
+    res = {"target": "print", "input": str(path.resolve()), "out": str(out.resolve()),
+           "grayscale": bool(grayscale)}
+    if grayscale_pngs:
+        res["grayscale_pngs"] = grayscale_pngs
+    return res
 
 def refuse_aliased_outputs(args):
     """Before any read or write: no output file may resolve (relative path, symlink, hard link or a case-only
@@ -1851,12 +2316,24 @@ def main(argv=None):
     env.add_parsers(subs)
     ledger.add_parsers(subs)
     companion("prism_color").add_parsers(subs)
+    subs.choices["palette"].add_argument("--medium", choices=AXES["medium"], help="delivery medium")
+    adp = subs.add_parser("adapt", help="Export an HTML artifact to social PNG or print PDF/grayscale PNG")
+    adp.add_argument("target", choices=("social", "print"))
+    adp.add_argument("path", type=Path)
+    adp.add_argument("--out", type=Path, required=True)
+    adp.add_argument("--size", default="1080x1440", metavar="WxH",
+                     help="target pixel size for social export (default: 1080x1440)")
+    adp.add_argument("--grayscale", action="store_true",
+                     help="export grayscale PNG preview for print (or grayscale output)")
     review = subs.add_parser("inspect", help="Render a local contact sheet or validate a pixel review")
     mode = review.add_mutually_exclusive_group(required=True)
     mode.add_argument("path", nargs="?", type=Path)
     mode.add_argument("--scores", type=Path)
     review.add_argument("--brief", type=Path)
     review.add_argument("--out-dir", type=Path)
+    review.add_argument("--medium", choices=AXES["medium"], help="delivery medium for rendering")
+    review.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
+                        help="HTML viewport size(s) for rendering")
     for name in ("deconstruct", "extract-ir", "verify", "lookup", "diagnose"):
         sub = subs.add_parser(name)
         if name == "lookup":
@@ -1892,8 +2369,8 @@ def main(argv=None):
             sub.add_argument("--locale-currency", metavar="LOCALE:TOKEN[/TOKEN],...",
                              help="Check HTML currency labels when the title or primary heading names one locale")
             sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
-        if name == "verify":
-            sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium for HTML hard checks")
+        if name in ("verify", "lookup", "diagnose"):
+            sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium")
     args = parser.parse_args(argv)
     if args.action == "lookup" and not (args.surface or args.explain):
         parser.error("lookup requires --surface (or --explain RULE_ID)")
@@ -1903,7 +2380,12 @@ def main(argv=None):
         refuse_aliased_outputs(args)
         if args.action in ("lookup", "diagnose", "palette"):
             brief = read_brief(args.brief) if args.brief else None
-            axes = {**(brief["axes"] if brief else {}), **parse_axes(args.axes or "")}
+            explicit_axes = parse_axes(args.axes or "")
+            if getattr(args, "medium", None):
+                if "medium" in explicit_axes and explicit_axes["medium"] != args.medium:
+                    raise ValueError(f"Conflicting medium: --medium {args.medium!r} vs --axes medium={explicit_axes['medium']!r}")
+                explicit_axes["medium"] = args.medium
+            axes = {**(brief["axes"] if brief else {}), **explicit_axes}
         if args.action == "env":
             result = env.probe(env.state_home())
         elif args.action == "pref":
@@ -1913,6 +2395,12 @@ def main(argv=None):
         elif args.action == "palette":
             result = companion("prism_color").command(args, brief, axes, ledger.recent(env.state_home(), 3),
                                                       launch_fn=launch_chromium)
+            if brief and brief.get("unknowns"):
+                guard = format_placeholder_guard(brief["unknowns"])
+                if guard:
+                    result["placeholder_guard"] = guard
+        elif args.action == "adapt":
+            result = adapt(args.target, args.path, args.out, size=args.size, grayscale=args.grayscale)
         elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
@@ -1920,13 +2408,16 @@ def main(argv=None):
                     parser.error("--brief and --out-dir apply only when rendering an artifact")
                 result = prism_review.assess(args.scores)
             else:
-                result = prism_review.prepare(args.path, read_brief(args.brief) if args.brief else None,
-                                              args.out_dir or args.path.parent / "inspect_out", launch_chromium)
+                result = prism_review.prepare(
+                    args.path, read_brief(args.brief) if args.brief else None,
+                    args.out_dir or args.path.parent / "inspect_out", launch_chromium,
+                    viewports=args.viewports, medium=args.medium,
+                )
         elif args.action == "lookup" and args.explain:
             result = explain(args.explain)
-        elif args.action == "lookup" and (args.axes is not None or brief is not None):
+        elif args.action == "lookup" and (args.axes is not None or brief is not None or getattr(args, "medium", None) is not None):
             result = lookup_axes(args.surface, axes, args.intent, args.flags, args.brand, brief["evidence"] if brief else None,
-                                 args.track or brief_track(brief))
+                                 args.track or brief_track(brief), unknowns=brief.get("unknowns") if brief else None)
         elif args.action == "lookup":
             result = lookup(args.surface, args.intent, args.flags, args.brand, args.track)
         elif args.action == "diagnose":
@@ -1941,7 +2432,7 @@ def main(argv=None):
         output = compact(result) if args.action in ("lookup", "diagnose") else json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
         if args.action == "lookup" and result.get("kind") != "card" and len(output.encode("utf-8")) > WIRE_LIMIT:
             raise ValueError("This full custom catalog record exceeds the lookup byte budget. Shorten the source entry.")
-        if getattr(args, "out", None):
+        if getattr(args, "out", None) and args.action != "adapt":
             args.out.write_text(output+"\n", encoding="utf-8")
         else:
             print(output)
