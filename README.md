@@ -3,7 +3,7 @@
 **Stop letting AI generate purple-gradient slop and uneditable slide screenshots.**
 
 Prism v4.8.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
-Build **native editable PPTX** for PowerPoint and Keynote, plus **HTML dashboards** with OKLCH palettes and WCAG checks.
+Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
 [![v4.8.0](https://img.shields.io/badge/version-v4.8.0-171717.svg)](pyproject.toml)
 [![373 tests passing](https://img.shields.io/badge/tests-373%20passing-171717.svg)](tests/)
@@ -28,7 +28,9 @@ Build **native editable PPTX** for PowerPoint and Keynote, plus **HTML dashboard
 
 3. **Tell your agent**
 
-   > Install the Prism design skill from Frankreal95/prism
+   ```text
+   Install the Prism design skill from Frankreal95/prism
+   ```
 
 ## Visual proof
 
@@ -73,9 +75,9 @@ python3 -m pip install python-pptx "Pillow>=10.1" PyYAML playwright jsonschema
 python3 -m playwright install chromium
 ```
 
-The Git installer links your checkout to the selected agents. Replace `--all` with `--claude`, `--codex`, `--antigravity`, or `--cursor` to select one target. Use `--copy` to copy the skill or `--dry-run` to preview. [Installer](install.sh)
+The Git installer links your checkout to the selected agents. Replace `--all` with `--claude`, `--codex`, `--antigravity`, or `--cursor` to select one target. Use `--copy` to copy the skill or `--dry-run` to preview. For Gemini CLI, select `gemini-cli` with `npx skills`. [Installer](install.sh)
 
-From the checkout:
+Run these commands from the repository root.
 
 ```bash
 python3 skill/scripts/prism.py env

@@ -3,7 +3,7 @@
 **别再让 AI 生成紫色渐变套壳和无法编辑的幻灯片截图。**
 
 Prism v4.8.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
-生成可在 PowerPoint 和 Keynote 中编辑的**原生 PPTX**，以及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 对比度检查。
+生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
 
 [![v4.8.0](https://img.shields.io/badge/version-v4.8.0-171717.svg)](pyproject.toml)
 [![373 项测试通过](https://img.shields.io/badge/tests-373%20passing-171717.svg)](tests/)
@@ -28,7 +28,9 @@ Prism v4.8.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 
 3. **一句话让 AI 自动安装**
 
-   > 请从 Frankreal95/prism 安装 Prism 设计技能。
+   ```text
+   请从 Frankreal95/prism 安装 Prism 设计技能。
+   ```
 
 ## 实物展示
 
@@ -73,9 +75,9 @@ python3 -m pip install python-pptx "Pillow>=10.1" PyYAML playwright jsonschema
 python3 -m playwright install chromium
 ```
 
-Git 安装默认把本地仓库软链接到指定智能体。将 `--all` 换成 `--claude`、`--codex`、`--antigravity` 或 `--cursor` 可只装一个。`--copy` 改为复制，`--dry-run` 可预览。[安装脚本](install.sh)
+Git 安装默认把本地仓库软链接到指定智能体。将 `--all` 换成 `--claude`、`--codex`、`--antigravity` 或 `--cursor` 可只装一个。`--copy` 改为复制，`--dry-run` 可预览。使用 Gemini CLI 时，在 `npx skills` 中选择 `gemini-cli`。[安装脚本](install.sh)
 
-在仓库目录运行以下命令：
+以下命令在仓库根目录运行。
 
 ```bash
 python3 skill/scripts/prism.py env
@@ -141,4 +143,4 @@ v4.1 还有两项改动。`B-hidden-at-rest` 现在也拦首屏 `h1`–`h3` 及 
 
 </details>
 
-[MIT License](LICENSE)
+[MIT 许可证](LICENSE)
