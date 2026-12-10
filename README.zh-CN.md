@@ -218,7 +218,7 @@ PPTX 与打印分页审阅使用本地 LibreOffice 和 Poppler，`soffice` 与 `
 
 Brief 包含 `reader`、`axes`、`evidence`、`facts`、`unknowns`。其中事实默认核对可见文字，指定 `"scope":"notes"` 可专查 PPT 备注。单独传完全未标作用域的旧 `--facts` 文件时，沿用案例审计的历史口径。[Brief 示例与工作流](skill/SKILL.md)
 
-内置品牌包：`editorial-research`（研究机构白纸 + 钴蓝）、`obsidian-precision`（近黑底 + 单一天蓝强调）、`keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 yaml 即可。
+Prism 内置 `editorial-research`（研究机构白纸 + 钴蓝）、`institutional-equity`（暖象牙底 + 深海军蓝与铜色）、`obsidian-precision`（近黑底 + 单一天蓝强调）和 `keynote-signal`（炭黑 + 信号黄，面积 ≤ 10%）。自定义品牌按同一 schema 往 `skill/brands/` 放一个 YAML 文件即可。
 
 **复现 KPI：** `lookup` 输出大小可以用 `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` 测（< 2048 字节）。约 335 KB 是 `skill/` 下除 `__pycache__` 以外全部文件的字节数（v4.5 为 335,729 字节）。1.09 ms 是 25 次全新进程中 `prism.lookup()` 首次调用（含目录与品牌 yaml 解析）的中位数，测于 v3.1，v4.0–v4.5 始终保持 `< 2 KiB`。测试数来自 `python3 -B -m pytest -q -p no:cacheprovider`（v4.5 为 336 passed）。
 

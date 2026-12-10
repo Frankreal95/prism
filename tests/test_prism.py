@@ -376,7 +376,7 @@ def test_axes_exhaustive_budget_and_latency(with_recent):
                 assert 1 <= len(result["mechanisms"]) <= 3 and len(result["lenses"]) == 2
                 assert (result["brand"] is None) == (brand is None)
                 assert len(ids(result)) == len(set(ids(result)))
-    assert count == 4 * 2 * 5 * 6 * 6 * 4 * 4 * 4
+    assert count == (len(prism.BRANDS) + 1) * 2 * 5 * 6 * 6 * 4 * 4 * 4
     times.sort()
     assert times[int(len(times) * .99)] < .005
     if with_recent:

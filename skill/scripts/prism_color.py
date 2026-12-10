@@ -436,12 +436,37 @@ def _on_fill(value):
     return best
 
 
-def build_scheme(sid, harmony, h0, k, medium, avoid_slop, digest, theme_name):
+def _ui_tokens(focal, h0, light, medium):
+    L, C, h = hex_oklch(focal)
+    hover, active = (-.06, -.11) if light else (.07, .12)
+    disabled_bg, disabled_ink = (.925, .48) if light else (.30, .69)
+    r, g, b = hex_rgb(focal)
+    focus = f"rgba({r}, {g}, {b}, 0.42)"
+    if medium == "print":
+        shadow_sm = shadow_md = "none"
+    else:
+        r, g, b = hex_rgb(oklch_hex(.18, .035, h0))
+        shadow_sm = f"0 2px 6px rgba({r}, {g}, {b}, 0.10)"
+        shadow_md = f"0 8px 24px rgba({r}, {g}, {b}, 0.16)"
+    return {
+        "--p-action": focal,
+        "--p-action-ink": _on_fill(focal),
+        "--p-action-hover": oklch_hex(L + hover, C, h),
+        "--p-action-active": oklch_hex(L + active, C, h),
+        "--p-focus-ring": focus,
+        "--p-disabled-bg": oklch_hex(disabled_bg, .012, h0),
+        "--p-disabled-ink": oklch_hex(disabled_ink, .016, h0),
+        "--p-shadow-sm": shadow_sm,
+        "--p-shadow-md": shadow_md,
+    }
+
+
+def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
     stage_dark = sid == "C" and medium not in ("print", "projector")
     light = not stage_dark
     if sid == "A":
-        white_first = digest[4] % 2 == 0
-        ground, surface = ("#FFFFFF", "#F8F9FA") if white_first else ("#F8F9FA", "#FFFFFF")
+        ground = "#FFFFFF"
+        surface = ground if medium == "print" else oklch_hex(.976, .005, h0)
         offsets = {2: (0, 168), 3: (0, 150, 205), 4: (0, 85, 175, 265)}[k]
         chromas = [.17] * k
         focal_index = 0
@@ -488,8 +513,9 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, digest, theme_name):
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
     css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
     css["--p-focal"] = hues[focal_index]["hex"]
+    css.update(_ui_tokens(css["--p-focal"], h0, light, medium))
     if avoid_slop:
-        stray = [v for v in css.values() if default_violet(v)]
+        stray = [v for v in css.values() if isinstance(v, str) and v.startswith("#") and default_violet(v)]
         if stray:
             raise ValueError(f"Generated colour {stray[0]} reads as default violet; pass a different --anchor or --intent.")
     scheme = {"id": sid, "recommended": sid == "A", "k": k, "harmony": harmony,
@@ -531,7 +557,7 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
     medium = axes.get("medium")
     plan = [("A", "counterpoint"), ("B", "wada-analogous-clash"), ("C", "stage-contrast")][:count]
     theme_name = "品牌锚色" if branded else theme["name_zh"]
-    schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, digest, theme_name) for sid, harmony in plan]
+    schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, theme_name) for sid, harmony in plan]
     return {"mode": "fresh", "k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
             "brief_hint": {"palette_k": k}, "schemes": schemes}
 
@@ -1314,6 +1340,7 @@ def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
     css["--p-focal"] = hues[0]["hex"]
     css.update({f"--p-{name.replace('_', '-')}": layers[name] for name in
                 ("anchor_dark", "anchor_ink", "recessed", "recessed_line", "recessed_ink")})
+    css.update(_ui_tokens(css["--p-focal"], h_primary, light, medium))
     scheme = {"id": sid, "recommended": sid == "A", "k": k, "harmony": spec["harmony"], "name_zh": spec["name_zh"],
               "summary_zh": spec["summary_zh"], "ratio": RATIOS[k], "polarity": "light" if light else "dark",
               "ground": ground, "surface": surface, "ink": ink, "ink_muted": muted, "hairline": hairline,
@@ -1431,6 +1458,7 @@ def swatch_html(result, intent=""):
                         ("ink_muted", "--p-muted", "注释")))
         focal = next(x for x in s["hues"] if x["hex"] == s["focal"])
         pick = '<p class="pick">推荐先试这一套。</p>' if s["recommended"] else ""
+        preview_id = f"ui-preview-{s['id']}"
         arch = ""
         if remaster:
             base += "".join(f'<li><i style="background:var({var});border:1px solid var(--p-line)"></i><b>{label}</b>'
@@ -1446,8 +1474,14 @@ def swatch_html(result, intent=""):
 <p class="sum">{html.escape(s['summary_zh'])}</p>
 <div class="ratio" title="面积比例 {s['ratio']}">{ratio}</div><p class="note">面积 {s['ratio']}，{s['k']} 色，{s['harmony']}</p>
 <ul class="chips">{chips}</ul><ul class="chips base">{base}</ul>{arch}
-<div class="sample"><h3>季度结论：两条路径的差距在收窄</h3>
+<div class="sample mini-ui"><h3>季度结论：两条路径的差距在收窄</h3>
 <p>正文用 ink 色排在卡片表面上，检查长段落是否舒适；颜色只负责区分对象，结论仍由文字和位置说清楚。</p>
+<div class="ui-actions" role="group" aria-label="按钮状态">
+<button type="button" popovertarget="{preview_id}">主操作</button>
+<button type="button" class="hover-preview" popovertarget="{preview_id}">悬停态</button>
+<button type="button" disabled>禁用态</button>
+</div>
+<p class="ui-hint" popover id="{preview_id}">按 Tab 查看焦点，按住按钮查看按下态，按 Esc 关闭提示。</p>
 {_chart(s)}<div class="tags"><span class="tag">已核实</span><span class="tag pending">待补证</span>
 <span class="tag focal" style="background:var(--p-focal);color:var(--p-{focal['role']}-fill-ink)">焦点</span></div>
 <p class="muted">注释色示例：数据截至最近一期，未核实项单独列出。</p></div></section>""")
@@ -1462,15 +1496,25 @@ font:15px/1.6 -apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","
 header{{max-width:{count * 452 + 16}px;margin:0 auto;padding:28px 24px 8px}}header h1{{margin:0;font-size:22px}}
 header p{{margin:4px 0 0;color:#4A4F59}}
 .row{{display:grid;grid-template-columns:repeat({count},436px);gap:16px;justify-content:center;padding:16px 24px 40px;overflow-x:auto}}
-.plan{{background:var(--p-ground);color:var(--p-ink);border:1px solid var(--p-line);border-radius:12px;padding:24px}}
+.plan{{background:var(--p-ground);color:var(--p-ink);border-top:1px solid var(--p-line);border-radius:12px;padding:24px}}
 .plan h2{{margin:0;font-size:19px}}.pick{{margin:4px 0 0;font-size:13px;font-weight:600}}
 .sum{{margin:8px 0 14px;color:var(--p-muted)}}.note{{margin:6px 0 12px;font-size:13px;color:var(--p-muted)}}
 .ratio{{display:flex;height:14px;border-radius:7px;overflow:hidden}}
 .chips{{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}}
 .chips li{{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}}.chips i{{width:22px;height:22px;border-radius:5px;flex:none}}
 .chips code{{font:12px ui-monospace,Menlo,Consolas,monospace}}.chips small{{color:var(--p-muted)}}
-.sample{{background:var(--p-surface);border-top:1px solid var(--p-line);margin-top:14px;padding:16px 16px 4px}}
+.sample{{background:var(--p-surface);border:1px solid var(--p-line);border-radius:8px;box-shadow:var(--p-shadow-md);
+margin-top:14px;padding:16px 16px 4px}}
 .sample h3{{margin:0 0 6px;font-size:17px}}.sample p{{margin:0 0 10px}}.sample svg{{display:block;max-width:100%;height:auto}}
+.ui-actions{{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}}
+.mini-ui button{{border:0;border-radius:6px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;
+background:var(--p-action);color:var(--p-action-ink)}}
+.mini-ui button:hover,.mini-ui .hover-preview{{background:var(--p-action-hover)}}
+.mini-ui button:active{{background:var(--p-action-active)}}
+.mini-ui button:focus-visible{{outline:3px solid var(--p-focus-ring);outline-offset:2px}}
+.mini-ui button:disabled{{background:var(--p-disabled-bg);color:var(--p-disabled-ink);cursor:default}}
+.sample .ui-hint{{max-width:32ch;margin:auto;padding:12px 16px;color:var(--p-ink);background:var(--p-surface);
+border:1px solid var(--p-line);border-radius:8px;box-shadow:var(--p-shadow-sm)}}
 .tags{{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}}
 .tag{{font-size:12px;padding:2px 8px;border-radius:99px;color:var(--p-ink);border:1px solid var(--p-ink)}}
 .tag.pending{{border-style:dashed;color:var(--p-muted);border-color:var(--p-muted)}}.tag.focal{{border-color:transparent}}

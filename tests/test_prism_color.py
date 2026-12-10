@@ -79,6 +79,8 @@ def test_explicit_k_shapes_every_scheme(k, ratio, markers):
         assert s["focal"] in {h["hex"] for h in s["hues"]}
         names = {"--p-ground", "--p-surface", "--p-ink", "--p-muted", "--p-line"}
         names |= {f"--p-c{i}{suffix}" for i in range(1, k + 1) for suffix in ("", "-tint", "-fill-ink")} | {"--p-focal"}
+        names |= {"--p-action", "--p-action-ink", "--p-action-hover", "--p-action-active", "--p-focus-ring",
+                  "--p-disabled-bg", "--p-disabled-ink", "--p-shadow-sm", "--p-shadow-md"}
         assert set(s["css_vars"]) == names
         assert s["css_vars"]["--p-ground"] == s["ground"] and s["css_vars"]["--p-c1"] == s["hues"][0]["hex"]
         assert s["css_vars"]["--p-focal"] == s["focal"]
@@ -125,7 +127,7 @@ def test_schemes_differ_and_b_avoids_the_default_paper_cluster():
         assert len({a["ground"], b["ground"], c["ground"]}) == 3 or axes.get("medium") in ("print", "projector")
         assert len({tuple(h["hex"] for h in s["hues"]) for s in (a, b, c)}) == 3
         assert c["polarity"] == ("light" if axes.get("medium") in ("print", "projector") else "dark")
-        assert a["ground"] in ("#FFFFFF", "#F8F9FA") and b["ground"] not in ("#FFFFFF", "#F8F9FA")
+        assert a["ground"] == "#FFFFFF" and b["ground"] not in ("#FFFFFF", a["surface"])
         for s in (a, b, c):  # P2-5: every unbranded light scheme, on its ground and its surface
             if s["polarity"] == "light":
                 assert not any(ledger.default_palette({"headline_serif": True, "bg_hex": g,
@@ -338,7 +340,8 @@ def test_p1_3_generator_and_d_default_violet_share_one_predicate(tmp_path):
     assert color.default_violet("#6D49A2") and not color.default_violet("#2CA02C") and not color.default_violet("#7A7484")
     for intent, axes, k, result in all_schemes():
         for s in result["schemes"]:
-            assert not [v for v in s["css_vars"].values() if color.default_violet(v)], (intent, axes, k, s["id"])
+            assert not [v for v in s["css_vars"].values()
+                        if isinstance(v, str) and v.startswith("#") and color.default_violet(v)], (intent, axes, k, s["id"])
     result = color.generate("新闻", {"medium": "static"}, k=2)
     for s in result["schemes"]:
         assert "#6D49A2" not in s["css_vars"].values()

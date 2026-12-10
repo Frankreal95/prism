@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "prism-design"
-version = "4.6.0"
+version = "4.8.0"
 description = "First-principles design physics, pixel-level lenses and deterministic verification for AI-generated PPTX and HTML."
 readme = "skill/SKILL.md"
 license = "MIT"

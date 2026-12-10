@@ -218,7 +218,7 @@ Local state lives in `~/.prism/` (override with `PRISM_HOME`, outside the skill 
 
 A brief carries `reader`, `axes`, `evidence`, `facts` and `unknowns`. Brief facts default to visible slide or page text. Set `"scope":"notes"` for a speaker-note requirement. An entirely unscoped standalone `--facts` file retains the legacy PPT matching used in the example audits. [Brief example and workflow](skill/SKILL.md)
 
-Built-in brands: `editorial-research` (research white, cobalt), `obsidian-precision` (near-black, one sky accent), `keynote-signal` (charcoal + signal yellow, ≤ 10% area). To add your own, drop a YAML file with the same schema into `skill/brands/`.
+Prism ships `editorial-research` (research white, cobalt), `institutional-equity` (warm ivory, navy and copper), `obsidian-precision` (near-black, one sky accent) and `keynote-signal` (charcoal + signal yellow, ≤ 10% area). To add your own, drop a YAML file with the same schema into `skill/brands/`.
 
 **Reproduce the KPIs:** `lookup` output size is `python3 skill/scripts/prism.py lookup --surface ppt --intent "kpi trend" --brand keynote-signal | wc -c` (< 2048 bytes). The ~335 KB corpus is every file under `skill/` except `__pycache__` (335,729 bytes at v4.5). The 1.09 ms figure is the median of 25 fresh-process `prism.lookup()` calls, including catalog and brand YAML parsing; it was measured on v3.1, and v4.0–v4.5 keep `lookup` sub-2 KiB. The test count is `python3 -B -m pytest -q -p no:cacheprovider` (336 passed at v4.5).
 
