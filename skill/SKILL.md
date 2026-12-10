@@ -1,6 +1,8 @@
 ---
 name: prism
-description: "棱镜设计引擎（Prism）v4.8。从材料和读者任务推导可编辑 PPT 或真交互 HTML，生成多色系，查硬边界与 AI 味，独立盲审后交付。触发词：prism、棱镜、升级 PPT 质感、框架级 HTML、像素体检、场景诊断、配色、bolder、quieter、distill、recast、recolor、adapt。"
+description: >-
+  Anti-slop design for native editable PPTX (PowerPoint, Keynote), HTML dashboard, executive report. OKLCH palettes and WCAG checks.
+  棱镜设计引擎。按材料与受众设计可编辑 PPT、交互 HTML，配色、像素体检、场景诊断与独立盲审。触发：升级 PPT 质感、框架级 HTML、bolder、quieter、distill、recast、recolor、adapt。
 ---
 
 # Prism（棱镜）v4.8 · Amplifier, Never a Cage
