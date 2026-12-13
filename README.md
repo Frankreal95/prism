@@ -1,12 +1,12 @@
 # Prism
 
-**Stop letting AI generate purple-gradient slop and uneditable slide screenshots.**
+**Give each subject a distinctive visual identity and keep slides editable.**
 
-Prism v4.9.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
+Prism v4.9.1 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
 Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
-[![v4.9.0](https://img.shields.io/badge/version-v4.9.0-171717.svg)](pyproject.toml)
-[![399 tests passing](https://img.shields.io/badge/tests-399%20passing-171717.svg)](tests/)
+[![v4.9.1](https://img.shields.io/badge/version-v4.9.1-171717.svg)](pyproject.toml)
+[![401 tests passing](https://img.shields.io/badge/tests-401%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
@@ -46,17 +46,18 @@ A **4-swimlane Gantt schedule**, a **sum-of-the-parts (SOTP) three-line table**,
 
 [![Two Institutional Equity Research slides showing a four-swimlane Gantt schedule and an editable SOTP table beside a football field valuation chart.](docs/assets/equity-deck-showcase.png)](docs/assets/equity-deck-showcase.png)
 
-| Lookup payload | Median cold lookup | v4.9.0 regression suite |
+| Lookup payload | Median cold lookup | v4.9.1 regression suite |
 |:---|:---|:---|
-| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **399 tests passing** |
+| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **401 tests passing** |
 
-## What's New in v4.6–v4.9
+## What's New in v4.6–v4.9.1
 
 - **v4.6 · One medium contract.** `--medium` applies across `lookup`, `palette`, `diagnose`, `inspect`, and `verify`. The Keynote `role="stage"` protocol places native editable text and a scrim over a text-free backdrop.
 - **v4.7 · Interactive color.** `--p-action*` and companion tokens cover default, hover, pressed, focus, and disabled states. The existing `swatch.html` shows all five with hue-tinted shadows.
 - **v4.8 · Institutional equity preset.** `institutional-equity` pairs warm ivory, deep navy, and copper with layouts for dense research tables, Gantt schedules, valuation charts, and sensitivity callouts. [Brand preset](skill/brands/institutional-equity.yaml)
 - **v4.8 · Forge hooks.** Upstream analysis recomputes key figures and records facts, unknowns, and kill switches in the brief. For interactive `Operate` HTML, the downstream 3-Proof Cap-3 audit checks focus and live announcements in a browser, then fixes and retests up to three proven issues. [Skill workflow](skill/SKILL.md)
-- **v4.9 · [Cross-media art direction](skill/references/art-direction.md).** Give the subject a recognizable shape and a visible name. Then use at least three facts to set the layout or timing for an SVG poster, interactive instrument, kinetic sequence, or decision brief.
+- **v4.9.1 · [Best Guidance, Never a Cage](skill/references/art-direction.md).** Make the subject recognizable in three seconds. Spend at least 80% of the effort on composition, typography, custom illustration, and interaction.
+- **v4.9.1 · HTML checks.** `B-contrast` samples rendered pixels behind text on CSS gradients and background images. `B-geometry` allows optical margins down to −16 px when the element stays in bounds and its text remains clear of overlaps and obstructions.
 - **v4.9 · Semantic and stateful checks.** `B-facts` catches swapped values, missing signs, and reversed comparisons. `B-liveness` changes inputs before testing reset. Keyboard focus rings reach at least 3:1 contrast on both page and card backgrounds.
 
 ## Use Prism on your first job
@@ -93,7 +94,7 @@ python3 skill/scripts/prism.py inspect out.pptx --brief brief.json --out-dir ins
 
 Pipe the `lookup` command to `wc -c` to check the payload size. The 1.09 ms median covers the first call to `prism.lookup()` in 25 fresh processes on v3.1, including catalog and brand YAML parsing.
 
-The v4.9.0 release regression was run with `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The separate privacy guard scans the public tree.
+The v4.9.1 release regression was run with `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The privacy guard runs separately on tracked files.
 
 </details>
 

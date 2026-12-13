@@ -27,6 +27,23 @@ def check(tmp_path, html, boundary="fact_coverage", facts=None):
     return prism.verify(page, lock, medium=medium, viewports=[(1440, 900)])["boundary_checks"][boundary]
 
 
+def test_gradient_contrast_uses_painted_background(tmp_path):
+    hero = """<header style="padding:32px;background:linear-gradient(135deg, #07192D, #0F2B4C)">
+              <h1 style="color:#FFFFFF">Observatory</h1></header>"""
+    assert check(tmp_path, hero, "contrast_floor")["passed"]
+    light = hero.replace("#07192D, #0F2B4C", "#FFFFFF, #EAEAEA")
+    result = check(tmp_path, light, "contrast_floor")
+    assert not result["passed"]
+    assert result["issues"][0]["text"] == "Observatory"
+
+
+def test_optical_negative_margin_and_offscreen_heading(tmp_path):
+    hero = '<header style="padding:24px"><h1 id="title" style="margin-top:-6px">Observatory</h1></header>'
+    assert check(tmp_path, hero, "geometry_integrity")["passed"]
+    result = check(tmp_path, hero.replace("margin-top:-6px", "margin-left:-60px"), "geometry_integrity")
+    assert not result["passed"] and result["negative_margins"] == ["title"]
+
+
 def test_trimmed_lettering_and_real_collision(tmp_path):
     original = brew("A")
     assert check(tmp_path, original, "geometry_integrity")["passed"]

@@ -1012,6 +1012,15 @@ def deck(path, visible_only=False, asset_scan=False):
 # DOM text ranges avoid reporting parent/child boxes or adjacent inline spans as collisions.
 # Range rectangles describe layout even when a scrollport has clipped away the ink.
 DOM_CLIPPING = r"""
+  function selector(e) {
+    const path = [];
+    for (let p=e; p; p=p.parentElement) {
+      if (p.id) { path.unshift('#'+CSS.escape(p.id)); break; }
+      if (!p.parentElement) { path.unshift(p.localName); break; }
+      path.unshift(p.localName+':nth-child('+([...p.parentElement.children].indexOf(p)+1)+')');
+    }
+    return path.join(' > ');
+  }
   const clips = new Set(['hidden','auto','scroll','clip']);
   function clipRect(r, ancestor, stop = null) {
     let {left, right, top, bottom} = r;
@@ -1059,7 +1068,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   };
   const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const colors = new Map(), margins = new Set(), rects = [], runs = [], lines=[];
-  const anchorSamples=[], sections=[];
+  const anchorSamples=[], sections=[], opticalMargins=new Map(), textFills=new Set();
   // Keep inline fragments together, but never borrow evidence across sibling rows.
   const regions = new Map(), svgRows = new Map();
   const regionSelector = 'tr,[role=row],.row,[data-row],li,.card,.kpi,.stat,[data-card],[data-fact-region],[role=region],article';
@@ -1156,9 +1165,23 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
       }
     }
     for (let p=e;p;p=p.parentElement) {
-      if (srOnly(p)) continue;
       const s=style(p);
-      if ([s.marginTop,s.marginLeft,s.marginBottom,s.marginRight].some(v=>parseFloat(v)<0)) margins.add(p);
+      if (s.backgroundImage!=='none' && s.backgroundClip==='text') textFills.add(selector(p));
+      if (!run.bgImage && s.backgroundImage!=='none') {
+        run.bgImage=true;
+        const r=shown[0];
+        if (r) run.box=[Math.floor(r.left),Math.floor(r.top),Math.ceil(r.right),Math.ceil(r.bottom)];
+      }
+      if (margins.has(p)) continue;
+      const marginsPx=[s.marginTop,s.marginLeft,s.marginBottom,s.marginRight].map(parseFloat);
+      if (!marginsPx.some(v=>v<0)) continue;
+      const bounds=p.getBoundingClientRect();
+      if (marginsPx.some(v=>v < -16) || bounds.left<0 || bounds.right>innerWidth || bounds.top < -1) {
+        margins.add(p);
+      } else {
+        if (!opticalMargins.has(p)) opticalMargins.set(p,new Set());
+        opticalMargins.get(p).add(text.slice(0,80));
+      }
     }
     for (const r of shown) rects.push({r,e,text});
   }
@@ -1175,6 +1198,9 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
         if (x.bottom<y.top || y.bottom<x.top) continue;
       }
       overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
+      for (const e of [a.e,b.e]) {
+        for (let p=e;p;p=p.parentElement) if (opticalMargins.has(p)) margins.add(p);
+      }
     }
   }
   const segBox = (x1, y1, x2, y2, bx0, by0, bx1, by1) => {
@@ -1352,7 +1378,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   }
   const primary=items('h1,[role="heading"][aria-level="1"]');
   const clean=lines.map(s=>s.replace(/\s+/g,' ').trim());
-  return {runs, lines:clean.filter(Boolean),
+  return {runs, textFills:[...textFills], lines:clean.filter(Boolean),
     fact_regions:[...regions.values()].map(indices=>indices.map(i=>clean[i]).filter(Boolean).join(' ')).filter(Boolean),
     shadow_count:painted_boxes.filter(e=>style(e).boxShadow!=='none').length,
     gradient_count:painted_boxes.filter(e=>style(e).backgroundImage.includes('gradient')).length,
@@ -1362,6 +1388,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
     primaryTitles:[document.title, ...(primary.length ? primary : items('h2,h3,h4,h5,h6,[role="heading"]').slice(0,1))],
     scrollHeight:Math.max(document.body.scrollHeight,document.documentElement.scrollHeight),innerHeight,
     headings:items('h1,h2,h3,h4,h5,h6'), bullets:items('li'), overlaps,
+    opticalMargins:[...opticalMargins].filter(([p])=>!margins.has(p)).map(([p,texts])=>[p.id||p.tagName,[...texts]]),
     negative_margins:[...margins].map(e=>e.id||e.tagName), bordered_container_count:borders,
     scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),innerWidth};
 }"""
@@ -1548,15 +1575,6 @@ VIEWPORT_FIT = """() => {
 SCROLL_SCAN = r"""async diagnose => {""" + DOM_CLIPPING + r"""
   const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
   const issues = [], panels = new Map();
-  function selector(e) {
-    const path = [];
-    for (let p=e; p; p=p.parentElement) {
-      if (p.id) { path.unshift('#'+CSS.escape(p.id)); break; }
-      if (!p.parentElement) { path.unshift(p.localName); break; }
-      path.unshift(p.localName+':nth-child('+([...p.parentElement.children].indexOf(p)+1)+')');
-    }
-    return path.join(' > ');
-  }
   function hasFade(e) {
     const rect = e.getBoundingClientRect();
     const panelBottom = rect.top + e.clientTop + e.clientHeight;
@@ -1643,15 +1661,43 @@ def painted_occlusions(page, samples):
             mask.evaluate("e=>e.remove()")
     return issues
 
+def sample_image_background(image, run):
+    """Use the 10th percentile of contrast, weighted by the area of each painted color."""
+    from PIL import Image
+    left, top, right, bottom = run["box"]
+    left, top = max(0, left), max(0, top)
+    right, bottom = min(image.width, right), min(image.height, bottom)
+    if left >= right or top >= bottom:
+        return
+    patch = image.crop((left, top, right, bottom))
+    patch.thumbnail((128, 64), Image.Resampling.NEAREST)
+    ground = Image.new("RGB", patch.size, "white")
+    ground.paste(patch, mask=patch.getchannel("A"))
+    area = ground.width * ground.height
+    colors = [("#" + bytes(rgb).hex().upper(), n) for n, rgb in ground.getcolors(area)]
+    rank = (area - 1) // 10
+    for bg, count in sorted(colors, key=lambda pair: contrast_ratio(run["fg"], pair[0])):
+        if rank < count:
+            run["bg"] = bg
+            return
+        rank -= count
+
+
 def _primary_html_scan(page, action, medium, assets, styles, grid=None, picks=()):
     data = page.evaluate(DOM_SCAN, action == "diagnose")
+    optical_margins = data.pop("opticalMargins")
+    text_fills = data.pop("textFills")
+    image_runs = []
     if action in ("verify", "diagnose"):
+        image_runs = [run for run in data["runs"] if run.get("bgImage") and run.get("box")]
         safety = page.evaluate((ROOT / "scripts/visual_safety.js").read_text(encoding="utf-8"),
                                {"diagnose": action == "diagnose", "styleSources": {r.url: r.text() for r in styles}})
         data.update(hidden_at_rest=safety["hidden"], occlusions=safety["occlusions"])
         for issue in painted_occlusions(page, safety["paintSamples"]):
             if issue not in data["occlusions"]:
                 data["occlusions"].append(issue)
+        covered = {issue["text"] for issue in data["occlusions"]}
+        data["negative_margins"].extend(name for name, texts in optical_margins if covered.intersection(texts))
     if action == "diagnose":
         data.update(reflex=safety["reflex"], motion=safety["motion"], font_issues=font_stack_issues(safety["voices"]),
                     font_fallback=safety["fontFallback"], placeholder_boxes=safety["placeholderBoxes"],
@@ -1669,13 +1715,23 @@ def _primary_html_scan(page, action, medium, assets, styles, grid=None, picks=()
                 pixels = im.convert("RGB")
                 data["primary_anchor_count"] = visible_anchor_count(pixels, samples)
                 data["fingerprint"] = ledger.fingerprint_pixels(pixels, traits)
-        mask = page.add_style_tag(content="""img,svg,svg *{visibility:hidden!important}
+        # Backgrounds clipped to glyphs are ink, still visible through transparent text fill.
+        hide_ink = ",".join(text_fills) + "{background-image:none!important}" if text_fills else ""
+        mask = page.add_style_tag(content=hide_ink + """img,svg,svg *{visibility:hidden!important}
             *,*::before,*::after{-webkit-text-fill-color:transparent!important;text-shadow:none!important;
             caret-color:transparent!important}""")
-        png = page.screenshot(omit_background=True, animations="disabled")
-        mask.evaluate("e=>e.remove()")
+        full_page = any(run["box"][3] > data["innerHeight"] for run in image_runs)
+        try:
+            png = page.screenshot(omit_background=True, animations="disabled", full_page=full_page)
+        finally:
+            mask.evaluate("e=>e.remove()")
         with Image.open(BytesIO(png)) as im:
-            pixels = im.convert("RGBA").getcolors(im.width * im.height)
+            rgba = im.convert("RGBA")
+            for run in image_runs:
+                sample_image_background(rgba, run)
+            if full_page:  # Color shares still describe only the initial viewport.
+                rgba = rgba.crop((0, 0, data["innerWidth"], data["innerHeight"]))
+            pixels = rgba.getcolors(rgba.width * rgba.height)
         colors = Counter()
         for count, (r,g,b,a) in pixels:
             if a:

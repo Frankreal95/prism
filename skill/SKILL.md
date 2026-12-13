@@ -7,7 +7,7 @@ description: >-
 
 # Prism（棱镜）v4.9 · Amplifier, Never a Cage
 
-八项硬边界见 Node 4。取舍遵从用户要求、品牌、读者任务与媒介。融合、重构或推翻透镜须写理由。
+八项硬边界见 Node 4。按用户要求、品牌、读者任务与媒介取舍。融合、重构或推翻透镜须写理由。
 
 `prism.py` 即 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=技能目录），输出 JSON。`PRISM_HOME` 默认 `~/.prism/`。
 
@@ -16,7 +16,7 @@ description: >-
 | 轨道 | 触发 | 做法 |
 |---|---|---|
 | **S 外科微调** | 局部或精修动词 | 跳开题与 `lookup`，保原设计系统，只复验受影响区 |
-| **M 标准构建** | 默认 | Node 1→6 全链路 |
+| **M 标准构建** | 默认 | Node 1→6 |
 | **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做 |
 | **R 只读审片** | 体检、评审 | `diagnose` 后实看同查询 HTML 首屏与中段（40%）截图，查吸顶、文字、面板下沿再 `inspect` |
 | **E 原位升维** | 结构化 PPTX/HTML，`baseline_triage.recommended_track == "elevate_in_place"` 或已有空间流/泳道/语义色 | Render-First 渲原页 PNG 实看再规划。原位改 `Presentation(src.pptx)` 或 DOM。**保空间拓扑、泳道流向、密度与语义色，重塑层次、页眉、色板、组件。禁空白重建、拆骨、换皮。** |
@@ -36,7 +36,7 @@ prism.py adapt <social|print> out.html --out out.png [--size 1080x1440] [--grays
 
 ## Node 1 · 盘点、Reframe、色系、一次选择
 
-海报/印刷 SVG、交互仪表 HTML、动效和高密决策页，开画前读 [艺术指导](references/art-direction.md)。先锁定 <3 秒可认的实物与文字锚点，再禁用 3–5 个俗套，用一个可测机制和至少三条事实决定版式或时序。按媒介实测。
+海报 SVG、交互仪器、动效与高密简报参看 [艺术指导](references/art-direction.md)：80% 精力投入宏观构图、明暗张力与媒介原生图形细节，保 <3 秒品类直觉，忌机械禁令与说明书化平铺；CLI 按需辅助，收尾跑一次安检。
 
 1. 盘点条款、图表、出处、单位、分母、截点、冲突与例外。`extract-ir <input> --out ir.json` 抓数字行，余从原件补。
 2. 仅在意图含糊或缺动作时 Reframe。brief 记动作、机制、证据、轴与 `unknowns`，对外用白话。
@@ -49,7 +49,7 @@ prism.py adapt <social|print> out.html --out out.png [--size 1080x1440] [--grays
 
 复杂 0→1、buy-side 或 `Operate` 先用 Forge 脚本复算，分长期与近端赔率，将 `facts`、`unknowns`、Kill-Switches（`kill_switches`）锁进 `brief.json`。
 
-按材料和读者动作定顺序、同屏依据与状态变化，再检索（**可零透镜**）。定量结论有证据才进标题。
+按读者动作定顺序、同屏依据与交互，再检索（**可零透镜**）。定量标题须有依据。
 
 - 专业高密保留证据链。少字传播用真图或矢量（`html-social-*` 锁 3:4 安全区）。缺数列入 `unknowns`，禁编造。
 
@@ -83,7 +83,7 @@ prism.py compare a.html b.html c.html # Track X 两两比对
 
 - **双媒介原生**。PPT 原生文本、表格、图表，逐 run 声明 Latin 与 East Asian 字体，讲稿进备注。HTML 证据用语义元素，控件有真实输入输出。
 - **Track 3 Keynote**。发布会 PPT 生成无字底图，`assets` 记 `role="stage"`。留白，禁伪 UI。叠原生 `a:gradFill` Scrim、可编辑标题和矢量引线（`ppt-keynote-hero-stage` / `ppt-keynote-spec-anchor`）。
-- **空间先于边框**。留白和字阶能分层就不加框套卡。定制 `::selection`、`scrollbar-color`、`tabular-nums`。
+- **层次先于套娃框**。鼓励大色块英雄区、明暗对比带与专题技术图解，仅避免无意义多层卡套卡。定制 `::selection`、`scrollbar-color`、`tabular-nums`。
 - HTML 色绑 `--p-ground/surface/ink/muted/line/focal/c*`，正负色另设。`--p-action`（`-ink/-hover/-active`、`--p-focus-ring`、`--p-disabled-*`）仅给可点击控件。升层用 `--p-shadow-*`，打印无阴影。状态签禁数字上标，灰度可读。
 - `Read`/`Operate` 正文答结论→机制→证据→影响→边界与未知，术语首现附白话释义。
 - 正文块禁 `min-height:100vh/900px`，`<figure>` 用 `break-inside:avoid`，首屏标题与正文禁从 `opacity<1` 渐入。
@@ -129,7 +129,7 @@ prism.py inspect --scores inspect_out/scores.json
 
 ## Node 6 · 交付与反馈
 
-1. 首行给结果，次行报安检与盲审。
-2. 列明完成项、未核实项与待办。
+1. 首行报结果，次行报安检与盲审。
+2. 列完成项、未核实项与待办。
 3. 末尾 ≤3 条下一步，第 1 条标 `[推荐]`，写所得与代价。回编号或动词进 Track S。
 4. 交付 HTML 后 `ledger add`。用户明示稳定偏好才 `pref add "原话" --scope <范围>`。
