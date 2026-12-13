@@ -59,8 +59,8 @@ def test_action_and_shadow_tokens(palette_args, medium):
             fill = tokens[f"--p-action-{state}"]
             assert color.hex_oklch(fill)[0] - lightness == pytest.approx(shift, abs=.003)
             assert color.contrast(ink, fill) >= 4.5
-        r, g, b = color.hex_rgb(action)
-        assert tokens["--p-focus-ring"] == f"rgba({r}, {g}, {b}, 0.42)"
+        for ground in ("--p-bg", "--p-surface"):
+            assert color.contrast(tokens["--p-focus-ring"], tokens[ground]) >= 3
         disabled = [tokens[key] for key in ("--p-disabled-bg", "--p-disabled-ink")]
         assert all(color.hex_oklch(fill)[1] < .03 for fill in disabled)
         assert color.contrast(*disabled) >= 4.5

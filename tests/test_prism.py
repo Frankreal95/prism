@@ -150,7 +150,7 @@ def test_fact_tuples_notes_and_visible_cells(tmp_path):
     assert fact["source_slide"] == 1
     assert cli("verify", path, "--facts", out)["boundary_checks"]["fact_coverage"]["coverage"] == 1
     locked = [fact, {"id": "row", "must_include": ["Orders", {"regex": r"\b174\b"}]},
-              {"id": "note", "value": "audited ledger"}]
+              {"id": "note", "scope": "notes", "value": "audited ledger"}]
     out.write_text(json.dumps(locked))
     shape.text = "Revenue rose in Q1 2026"
     deck.save(path)
@@ -216,7 +216,8 @@ def test_html_liveness_geometry_and_visible_facts(tmp_path):
     assert geometry["scrollWidth"] > geometry["innerWidth"]
     assert not geometry["passed"] and geometry["negative_margins"] and geometry["overlaps"]
     live = checks["editability_or_liveness"]
-    assert not live["passed"] and live["control_groups"] == 4 and live["dead_controls"] == 1
+    assert not live["passed"] and live["control_groups"] == 4 and live["dead_controls"] == 2
+    assert "group-0:DIV:" in live["dead_groups"]
 
 
 @pytest.mark.parametrize("ext", ["txt", "md", "html"])
@@ -771,9 +772,9 @@ def test_visible_and_notes_are_distinct_fact_sources(tmp_path):
     brief = write_brief(tmp_path, facts=[records[1]])
     result = cli("diagnose", path, "--brief", brief, "--facts", path_facts, expected=1)
     assert "notes-only" in result["findings"][0]["measured"]
-    # Old unscoped --facts files still reproduce the published audits.
+    # Unscoped facts require visible evidence even when every record omits scope.
     path_facts.write_text(json.dumps([records[1]]))
-    assert cli("verify", path, "--facts", path_facts)["all_passed"]
+    assert cli("verify", path, "--facts", path_facts, expected=1)["boundary_checks"]["fact_coverage"]["missing"] == ["notes-only"]
     extracted = cli("extract-ir", path)["fact_tuples"]
     assert next(f for f in extracted if f["text"] == "Reference 71")["scope"] == "notes"
 

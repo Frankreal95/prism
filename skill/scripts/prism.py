@@ -213,7 +213,10 @@ def read_brief(path):
                 raise ValueError(f"--brief {name}={value!r} disagrees with the {len(hues)} roles in palette.hues")
         palette_k = len(hues)
     normalised = {"palette_k": palette_k} if palette_k else {}
-    return {**brief, **normalised, "axes": parse_axes(axes), "evidence": confirmed, "facts": fact_list(brief.get("facts", []))}
+    required = fact_list(brief.get("facts", []))
+    if "fact_tuples" in brief:
+        required.extend(fact_list({"fact_tuples": brief["fact_tuples"]}))
+    return {**brief, **normalised, "axes": parse_axes(axes), "evidence": confirmed, "facts": required}
 
 def brief_track(brief):
     """A brief's explicit track wins over its baseline triage; triage's `rebuild` routes as `fresh`."""
@@ -1057,7 +1060,14 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
   const colors = new Map(), margins = new Set(), rects = [], runs = [], lines=[];
   const anchorSamples=[], sections=[];
-  let lastBlock, lastHeading;
+  // Keep inline fragments together, but never borrow evidence across sibling rows.
+  const regions = new Map(), svgRows = new Map();
+  const regionSelector = 'tr,[role=row],.row,[data-row],li,.card,.kpi,.stat,[data-card],[data-fact-region],[role=region],article';
+  function bind(region, index) {
+    if (!regions.has(region)) regions.set(region, []);
+    regions.get(region).push(index);
+  }
+  let lastBlock, lastHeading, lastLine;
   function rgba(value) {
     if (!colors.has(value)) {
       canvas.clearRect(0,0,1,1); canvas.fillStyle=value; canvas.fillRect(0,0,1,1);
@@ -1085,13 +1095,46 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   let node;
   while (node=walker.nextNode()) {
     const e=node.parentElement, text=node.textContent.trim();
-    if (e.closest('svg,script,style,template') || !textVisible(e) || srOnly(e)) continue;
+    if (e.closest('script,style,template,defs,clipPath,mask,pattern,marker,symbol') || !textVisible(e) || srOnly(e)) continue;
     const range=document.createRange(); range.selectNodeContents(node);
     const boxes=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0);
     if (!boxes.length) continue;
+    if (e instanceof SVGElement) {
+      // Range isolates the parent's own characters from hidden or relocated tspans.
+      const label=e.closest('text'), css=style(e);
+      if (!label || css.fill==='none' || Number(css.fillOpacity)===0 ||
+          (!css.fill.startsWith('url(') && rgba(css.fill)[3]===0)) continue;
+      const svg=label.ownerSVGElement, frame=svg.getBoundingClientRect();
+      const box=boxes.find(r=>inViewport(e,r) && r.right>frame.left && r.left<frame.right &&
+                             r.bottom>frame.top && r.top<frame.bottom);
+      if (!box) continue;
+      if (!svgRows.has(svg)) svgRows.set(svg, []);
+      const rows=svgRows.get(svg), center=(box.top+box.bottom)/2;
+      let row=rows.find(r=>Math.abs(r.center-center)<=Math.min(r.height,box.height)*.4);
+      if (!row) {
+        row={center,height:box.height,index:lines.length};
+        rows.push(row);
+        bind(row,row.index);
+        lines.push('');
+      }
+      if (row.label && (row.label!==label || box.left>row.right+2)) lines[row.index]+=' ';
+      lines[row.index]+=node.textContent;
+      row.label=label;
+      row.right=box.right;
+      lastBlock=null;
+      continue;
+    }
     let block=e;
     while (block.parentElement && ['inline','contents'].includes(style(block).display)) block=block.parentElement;
-    if (block!==lastBlock) lines.push('');
+    const region=e.closest(regionSelector);
+    const newRow=block===lastBlock && !region && boxes[0].top>=lastLine.bottom;
+    if (block!==lastBlock || newRow) {
+      // A block-styled inline label and its sibling value share a container.
+      const container=block.matches('strong,b,span,em,small,output') ? block.parentElement : block;
+      bind(region || (newRow ? node : container), lines.length);
+      lines.push('');
+    }
+    lastLine=boxes[boxes.length-1];
     lastBlock=block; lines[lines.length-1]+=node.textContent;
     if (!text) continue;
     const shown=boxes.map(r=>clipRect(r,e)).filter(r=>r.width>1 && r.height>1);
@@ -1124,8 +1167,14 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
     const a=rects[i];
     for (let j=i+1;j<rects.length && rects[j].r.top<a.r.bottom-2;j++) {
       const b=rects[j], dx=Math.min(a.r.right,b.r.right)-Math.max(a.r.left,b.r.left);
-      if (a.e!==b.e && dx>2 && Math.min(a.r.bottom,b.r.bottom)-b.r.top>2)
-        overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
+      if (a.e===b.e || dx<=2 || Math.min(a.r.bottom,b.r.bottom)-b.r.top<=2) continue;
+      // Range still includes font leading removed by text-box-trim. A positive
+      // separation of the trimmed boxes rules out a collision, contact does not.
+      if ([a.e,b.e].some(e=>style(e).textBoxTrim?.startsWith('trim-'))) {
+        const x=a.e.getBoundingClientRect(), y=b.e.getBoundingClientRect();
+        if (x.bottom<y.top || y.bottom<x.top) continue;
+      }
+      overlaps.push([a.text.slice(0,60),b.text.slice(0,60)]);
     }
   }
   const segBox = (x1, y1, x2, y2, bx0, by0, bx1, by1) => {
@@ -1302,7 +1351,9 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
     }
   }
   const primary=items('h1,[role="heading"][aria-level="1"]');
-  return {runs, lines:lines.map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean),
+  const clean=lines.map(s=>s.replace(/\s+/g,' ').trim());
+  return {runs, lines:clean.filter(Boolean),
+    fact_regions:[...regions.values()].map(indices=>indices.map(i=>clean[i]).filter(Boolean).join(' ')).filter(Boolean),
     shadow_count:painted_boxes.filter(e=>style(e).boxShadow!=='none').length,
     gradient_count:painted_boxes.filter(e=>style(e).backgroundImage.includes('gradient')).length,
     boxed_count:painted_boxes.filter(e=>!e.matches('img,tr,td,th,thead,tbody,tfoot,col,colgroup,caption') &&
@@ -1315,53 +1366,104 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
     scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),innerWidth};
 }"""
 
-CONTROL = 'button,[role="tab"],details summary,input[type="range"],[data-interactive]'
-# A snapshot includes only rendered elements. Focus, polling hidden metadata and CSS
-# hover effects cannot make an inert button pass.
+RESET = '#reset,[data-reset],button[type="reset"],input[type="reset"]'
+CONTROL = ('button,[role="button"],[role="tab"],[role="switch"],[role="checkbox"],[role="radio"],'
+           'details summary,input:not([type=hidden],[type=file]),select,textarea,[data-interactive],' + RESET)
+# Count observable changes, including form properties that never update HTML attributes.
 SNAPSHOT = """() => JSON.stringify([...document.body.querySelectorAll('*'),document.body]
   .filter(e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}))
   .map(e=>[e.tagName,[...e.attributes].map(a=>[a.name,a.value]),
+    e.matches('input,select,textarea') ? [e.value,e.checked] : null,
     [...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('')]))"""
 
+# Reset feedback (a toast, animation or label change) is not evidence of restoration.
+RESET_STATE = """reset => {
+  const root=reset.form || document;
+  return JSON.stringify([...root.querySelectorAll('input,select,textarea,output,button,[aria-pressed],'+
+    '[aria-selected],[aria-checked],[aria-valuenow],[role=status],[aria-live]')]
+    .filter(e=>!e.matches('""" + RESET + """') && e.checkVisibility({opacityProperty:true,visibilityProperty:true}))
+    .map(e=>[e.id,e.value,e.checked,e.disabled,e.classList.contains('active'),
+      ...['aria-pressed','aria-selected','aria-checked','aria-valuenow'].map(a=>e.getAttribute(a)),
+      e.matches('output,[aria-live],[role=status]') ? e.textContent : null]));
+}"""
+
 def test_controls(page):
-    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
-    meta = page.evaluate(f"""() => {{
+    from playwright.sync_api import Error as BrowserError
+    controls = page.locator(CONTROL)
+    scan = f"""() => {{
       const nodes = [...document.querySelectorAll({json.dumps(CONTROL)})];
       const gsel = '[role="tablist"],[data-interactive],[role="group"],[role="radiogroup"],nav,.lang-picker,.country-bar,.tab-bar';
-      const groups = new Map();
+      const items = [];
       nodes.forEach((e, idx) => {{
-        if (!e.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) || e.disabled ||
+        if (!e.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) || e.matches(':disabled') || e.readOnly ||
             e.getAttribute('aria-disabled') === 'true' || getComputedStyle(e).pointerEvents === 'none' ||
             e.classList.contains('disabled') || e.dataset.disabled === 'true') return;
         const g = e.closest(gsel) || (e.parentElement && e.parentElement.querySelectorAll(':scope > button, :scope > [role="tab"]').length >= 2 ? e.parentElement : null);
-        const key = g ? 'group-' + (g.id || [...document.querySelectorAll(gsel)].indexOf(g) + ':' + g.tagName + ':' + g.className) : 'control-' + idx;
-        const active = e.classList.contains('active') || e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-selected') === 'true';
-        const sig = [e.tagName, e.id || '', (e.innerText || '').trim().slice(0, 32), active ? 1 : 0, idx];
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push({{ idx, active, isRange: e.matches('input[type=range]'), text: sig[2] }});
+        const group = g ? 'group-' + (g.id || [...document.querySelectorAll(gsel)].indexOf(g) + ':' + g.tagName + ':' + g.className) : 'control-' + idx;
+        const active = e.matches('.active,[aria-pressed=true],[aria-selected=true],[aria-checked=true],:checked');
+        const reset = e.matches({json.dumps(RESET)});
+        const choice = e.matches('[aria-pressed],[aria-selected],[aria-checked],input[type=radio]');
+        items.push({{idx, group, active, reset, choice, type:e.type || '', tag:e.localName}});
       }});
-      return [...groups.entries()].slice(0, 12);
-    }}""")
-    dead = []
-    for group, items in meta:
-        items_sorted = sorted(items, key=lambda x: (1 if x["active"] else 0, x["idx"]))
-        for item in items_sorted[:4]:
-            before = page.evaluate(SNAPSHOT)
-            loc = page.locator(CONTROL).nth(item["idx"])
-            try:
-                if item["isRange"]:
-                    loc.press("End" if loc.evaluate("e=>+e.value < +(e.max||100)") else "Home")
-                else:
-                    loc.click(timeout=1200)
-                page.wait_for_function(f"before=>({SNAPSHOT})()!==before", arg=before, timeout=750)
-                break
-            except (BrowserTimeout, BrowserError):
-                if page.evaluate(SNAPSHOT) != before:
-                    break
-                continue
+      return items;
+    }}"""
+
+    def operate(item):
+        loc = controls.nth(item["idx"])
+        kind = item["type"]
+        if kind in ("range", "number"):
+            up = loc.evaluate("e=>!e.max && e.type==='number' || +e.value < +(e.max||100)")
+            keys = ("End", "Home") if kind == "range" else ("ArrowUp", "ArrowDown")
+            loc.press(keys[0 if up else 1], timeout=1200)
+        elif item["tag"] == "select":
+            index = loc.evaluate("e=>[...e.options].findIndex(o=>!o.disabled && !o.selected)")
+            if index >= 0:
+                loc.select_option(index=index, timeout=1200)
+        elif kind in ("text", "search", "email", "tel", "url", "password", "textarea"):
+            loc.fill("B" if loc.input_value() == "A" else "A", timeout=1200)
         else:
-            dead.append(group)
-    return dict(control_groups=len(meta), dead_controls=len(dead), dead_groups=dead)
+            loc.click(timeout=1200)
+
+    items = page.evaluate(scan)
+    groups, tested, dead = set(), set(), []
+    resets = [item for item in items if item["reset"]]
+    candidates = {i["idx"] for i in items if not i["reset"] and not i["active"]}
+    initial = {r["idx"]: controls.nth(r["idx"]).evaluate(RESET_STATE) for r in resets}
+    # Exercise inactive alternatives first, then the original selection. Rescan
+    # to include peers unlocked by the first mutation (e.g. a decrement button).
+    while items:
+        for item in sorted(items, key=lambda i: i["active"]):
+            groups.add(item["group"])
+            tested.add(item["idx"])
+            if item["reset"]:
+                continue
+            before = page.evaluate(SNAPSHOT)
+            try:
+                operate(item)
+                page.wait_for_function(f"before=>({SNAPSHOT})()!==before", arg=before, timeout=750)
+            except BrowserError:
+                dead.append(item["group"])
+        items = [i for i in page.evaluate(scan) if i["idx"] not in tested]
+
+    for reset in resets:
+        idx = reset["idx"]
+        loc = controls.nth(idx)
+        try:
+            # Cycling through all peers can undo both mode and quantity changes.
+            # Reapply the initially available changes together before testing reset.
+            at_defaults = loc.evaluate(RESET_STATE) == initial[idx]
+            for item in page.evaluate(scan):
+                if item["idx"] in candidates and not item["active"] and (at_defaults or item["choice"]):
+                    operate(item)
+            if loc.evaluate(RESET_STATE) == initial[idx]:
+                dead.append(reset["group"])
+                continue
+            loc.click(timeout=1200)
+            page.wait_for_function(f"([el,state])=>({RESET_STATE})(el)===state",
+                                   arg=[loc.element_handle(), initial[idx]], timeout=750)
+        except BrowserError:
+            dead.append(reset["group"])
+    return dict(control_groups=len(groups), dead_controls=len(dead), dead_groups=list(dict.fromkeys(dead)))
 
 def visible_anchor_count(image, samples):
     """Match the foreground inside its rendered box and test contrast against nearby painted pixels."""
@@ -1497,7 +1599,7 @@ SCROLL_SCAN = r"""async diagnose => {""" + DOM_CLIPPING + r"""
     bars.sort((a,b)=>a.r.top-b.r.top);
     for (let i=1; i<bars.length; i++) {
       const prev=bars[i-1], next=bars[i], gap=next.r.top-prev.r.bottom;
-      if (gap<1 || gap>16 || prev.e.contains(next.e) || next.e.contains(prev.e)) continue;
+      if (gap<=2 || gap>16 || prev.e.contains(next.e) || next.e.contains(prev.e)) continue;
       issues.push({prev:selector(prev.e), next:selector(next.e), prev_top:prev.r.top,
                    prev_bottom:prev.r.bottom, next_top:next.r.top, gap:Math.round(gap), scroll_y:scrollY});
     }
@@ -1646,7 +1748,12 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
                     if index == 0:
                         data = _primary_html_scan(page, action, medium, assets, styles, grid=grid, picks=picks)
                 finally:
-                    context.close()
+                    try:
+                        context.close()
+                    except Error as exc:
+                        if not single or "has been closed" not in str(exc):
+                            raise
+                        print("prism: single-process Chromium exited during context teardown.", file=sys.stderr)
         finally:
             browser.close()
     if check_fit:
@@ -1762,7 +1869,20 @@ def fact_list(facts):
         default_scope = facts.get("scope")
         if default_scope is not None and default_scope not in ("visible", "notes"):
             raise ValueError("Fact scope must be visible or notes")
-        facts = facts["fact_tuples"] if "fact_tuples" in facts else facts["facts"]
+        if "fact_tuples" in facts:
+            tuples = facts["fact_tuples"]
+            if not isinstance(tuples, list):
+                raise ValueError("Expected a list of fact_tuples")
+            records = fact_list(facts.get("facts", []))
+            for i, row in enumerate(tuples, 1):
+                if isinstance(row, list):
+                    if len(row) < 2 or not all(isinstance(t, (str, int, float)) and str(t).strip() for t in row):
+                        raise ValueError("Each fact tuple needs at least two nonempty terms")
+                    row = {"id": f"tuple-{i}", "must_include": row}
+                records.append(row)
+            facts = records
+        else:
+            facts = facts["facts"]
     if not isinstance(facts, list):
         raise ValueError("Expected a list of required facts")
     for fact in facts:
@@ -1770,42 +1890,53 @@ def fact_list(facts):
             raise ValueError("Each required fact needs an id")
         if fact.get("scope", default_scope or "visible") not in ("visible", "notes"):
             raise ValueError(f"Unknown scope for fact {fact['id']!r}; expected visible or notes")
-        if not any(key in fact for key in ("value", "text", "must_include")):
-            raise ValueError(f"Fact {fact['id']!r} needs value, text or must_include")
+        if "fact_tuples" in fact:
+            if not fact["fact_tuples"] or not isinstance(fact["fact_tuples"], list) or not all(
+                    isinstance(row, list) and len(row) >= 2 for row in fact["fact_tuples"]):
+                raise ValueError(f"Expected nonempty tuples of at least two terms for {fact['id']}")
+        elif not any(key in fact for key in ("value", "text", "must_include")):
+            raise ValueError(f"Fact {fact['id']!r} needs value, text, must_include or fact_tuples")
     return [{"scope": default_scope, **fact} for fact in facts] if default_scope is not None else facts
 
-def coverage(visible, facts, notes="", legacy=False):
+def coverage(visible, facts, notes="", regions=None):
     if isinstance(facts, dict):
         facts = fact_list(facts)
-    def matches(term, text):
-        if isinstance(term, dict):
+
+    def normalize(text):
+        text = text.replace("−", "-").replace("≤", "<=").replace("≥", ">=")
+        return re.sub(r"([<>=+$€£¥￥-])[^\S\n]+(?=[+$€£¥￥\d-])", r"\1", text)
+
+    def matches(term, text, allow_regex=False):
+        if allow_regex and isinstance(term, dict):
             return re.search(term["regex"], text) is not None
         term = str(term)
-        if term.startswith("re:") or len(term)>2 and term.startswith("/") and term.endswith("/"):
+        if allow_regex and (term.startswith("re:") or len(term)>2 and term.startswith("/") and term.endswith("/")):
             return re.search(term[3:] if term.startswith("re:") else term[1:-1], text) is not None
-        if term and term in text:
-            return True
-        if not any(marker in term for marker in ("\\", "[", "|", "*", "?", "^", "{", ".+")) and not term.endswith("$"):
-            return False  # a decimal point in a literal metric is not a wildcard
-        try:
-            return bool(term and re.search(term, text))
-        except re.error:
-            return False  # plain substrings may contain unmatched parentheses
+        if not any(c.isdigit() for c in term):
+            return bool(term and term in text)
+        term, text = normalize(term), normalize(text)
+        # Do not accept the unsigned suffix of a signed or qualified number.
+        pattern = re.escape(term)
+        if re.match(r"[<>=+$€£¥￥-]*\d", term):
+            pattern = r"(?<![.<>=+$€£¥￥\d-])(?<!\d,)" + pattern
+        if term[-1].isdigit():
+            pattern += r"(?!\d|[.,]\d)"
+        return re.search(pattern, text) is not None
+
     missing = []
-    sources = {"visible": visible, "notes": notes, None: visible + "\n" + notes if legacy and notes else visible}
     for fact in facts:
-        text = sources[fact.get("scope")]
+        in_notes = fact.get("scope") == "notes"
+        text = notes if in_notes else visible
+        rows = text.splitlines() if in_notes or regions is None else regions
+        pairs = fact.get("fact_tuples", [])
         if "must_include" in fact:
             terms = fact["must_include"]
             if not isinstance(terms, list) or not terms:
                 raise ValueError(f"Expected nonempty must_include list for {fact['id']}")
-            found = all(matches(term, text) for term in terms)
-        else:
-            literal = str(fact["value"] if "value" in fact else fact["text"])
-            if METRIC.fullmatch(literal):
-                found = bool(re.search(r"(?<![\d.])"+re.escape(literal)+r"(?!\d|\.\d)", text))
-            else:
-                found = bool(literal and literal in text)
+            pairs = [*pairs, terms]
+        found = all(any(all(matches(term, row, True) for term in pair) for row in rows) for pair in pairs)
+        if "value" in fact or "text" in fact:
+            found = found and matches(fact["value"] if "value" in fact else fact["text"], text)
         if not found:
             missing.append(fact["id"])
     return dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0, required=len(facts), missing=missing)
@@ -1831,7 +1962,6 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
     """Return the verify report plus the raw scan and untruncated color shares (for diagnose)."""
     path = Path(path)
     required = fact_list(json.loads(Path(facts).read_text(encoding="utf-8-sig"))) if facts is not None else []
-    legacy = brief is None and facts is not None and all("scope" not in f for f in required)
     if brief is not None:
         combined = {}
         for fact in [*brief["facts"], *required]:
@@ -1846,7 +1976,7 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
             raise ValueError("Query parameters require an HTML input")
         d = deck(path, visible_only=True, asset_scan=assets is not None)
         text = "\n".join(s["text"] for s in d["slides"])
-        fact_text = text if legacy else "\n".join(s["visible_text"] for s in d["slides"])
+        fact_text = "\n".join(s["visible_text"] for s in d["slides"])
         notes = "\n".join(s["notes"] for s in d["slides"])
         errors, sizes, telemetry = d["contrast"], d["sizes"], d["telemetry"]
         if assets is not None:
@@ -1883,7 +2013,7 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         telemetry = {k:d[k] for k in ("ui_color_shares","ui_accent_share","neutral_share","bordered_container_count")}
     else:
         raise ValueError("verify accepts .pptx or .html")
-    checks = dict(fact_coverage=coverage(fact_text, required, notes, legacy), contrast_floor=dict(passed=not errors, issues=errors),
+    checks = dict(fact_coverage=coverage(fact_text, required, notes, d.get("fact_regions")), contrast_floor=dict(passed=not errors, issues=errors),
                   geometry_integrity=geometry, editability_or_liveness=live)
     if "viewport_fit" in d:
         checks["viewport_fit"] = d["viewport_fit"]

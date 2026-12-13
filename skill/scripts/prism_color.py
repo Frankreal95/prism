@@ -440,8 +440,7 @@ def _ui_tokens(focal, h0, light, medium):
     L, C, h = hex_oklch(focal)
     hover, active = (-.06, -.11) if light else (.07, .12)
     disabled_bg, disabled_ink = (.925, .48) if light else (.30, .69)
-    r, g, b = hex_rgb(focal)
-    focus = f"rgba({r}, {g}, {b}, 0.42)"
+    # The opaque focal role is already solved against both ground and surface.
     if medium == "print":
         shadow_sm = shadow_md = "none"
     else:
@@ -453,7 +452,7 @@ def _ui_tokens(focal, h0, light, medium):
         "--p-action-ink": _on_fill(focal),
         "--p-action-hover": oklch_hex(L + hover, C, h),
         "--p-action-active": oklch_hex(L + active, C, h),
-        "--p-focus-ring": focus,
+        "--p-focus-ring": focal,
         "--p-disabled-bg": oklch_hex(disabled_bg, .012, h0),
         "--p-disabled-ink": oklch_hex(disabled_ink, .016, h0),
         "--p-shadow-sm": shadow_sm,
@@ -508,7 +507,7 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
                      "contrast_on_ground": round(contrast(value, ground), 2),
                      "contrast_on_surface": round(contrast(value, surface), 2),
                      "oklch": [round(lab_L, 3), round(lab_C, 3), round(lab_h, 1)]})
-    css = {"--p-ground": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
+    css = {"--p-ground": ground, "--p-bg": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
     css.update({f"--p-{x['role']}": x["hex"] for x in hues})
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
     css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
@@ -1333,7 +1332,7 @@ def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
                      "on_fill": _on_fill(value), "contrast_on_ground": round(contrast(value, ground), 2),
                      "contrast_on_surface": round(contrast(value, surface), 2),
                      "oklch": [round(lab_L, 3), round(lab_C, 3), round(lab_h, 1)]})
-    css = {"--p-ground": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
+    css = {"--p-ground": ground, "--p-bg": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
     css.update({f"--p-{x['role']}": x["hex"] for x in hues})
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
     css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})

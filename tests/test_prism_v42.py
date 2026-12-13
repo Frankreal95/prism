@@ -129,7 +129,7 @@ def test_seam_cli_evidence_exit_and_return_to_top(tmp_path):
     assert "sticky_seam" not in report("verify", path, "--medium", "print")["boundary_checks"]
 
 
-@pytest.mark.parametrize("gap,expected", [(0, False), (1, True), (16, True), (17, False)])
+@pytest.mark.parametrize("gap,expected", [(0, False), (1, False), (2, False), (3, True), (16, True), (17, False)])
 def test_seam_gap_endpoints_and_capped_scroll(page, gap, expected):
     page.set_content(f"""<!doctype html><style>body{{margin:0;height:521px}}div{{position:fixed;width:100%}}
         #a{{top:0;height:20px}}#b{{top:{20 + gap}px;height:140px}}</style><div id=a></div><div id=b></div>""")

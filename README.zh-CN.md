@@ -2,11 +2,11 @@
 
 **别再让 AI 生成紫色渐变套壳和无法编辑的幻灯片截图。**
 
-Prism v4.8.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
+Prism v4.9.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
 生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
 
-[![v4.8.0](https://img.shields.io/badge/version-v4.8.0-171717.svg)](pyproject.toml)
-[![373 项测试通过](https://img.shields.io/badge/tests-373%20passing-171717.svg)](tests/)
+[![v4.9.0](https://img.shields.io/badge/version-v4.9.0-171717.svg)](pyproject.toml)
+[![399 项测试通过](https://img.shields.io/badge/tests-399%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
@@ -46,16 +46,18 @@ Prism v4.8.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 
 [![两页机构股票研究幻灯片，分别为四泳道甘特排期、并列展示的 SOTP 三线表与橄榄球场估值图。](docs/assets/equity-deck-showcase.png)](docs/assets/equity-deck-showcase.png)
 
-| 单次检索输出 | 冷检索中位数 | v4.8.0 发布回归 |
+| 单次检索输出 | 冷检索中位数 | v4.9.0 发布回归 |
 |:---|:---|:---|
-| **< 2 KiB** JSON | **1.09 ms**（v3.1 基准） | **373 项测试通过** |
+| **< 2 KiB** JSON | **1.09 ms**（v3.1 基准） | **399 项测试通过** |
 
-## v4.6–v4.8 有什么新变化
+## v4.6–v4.9 有什么新变化
 
 - **v4.6 · 统一媒介契约。** `lookup`、`palette`、`diagnose`、`inspect`、`verify` 共用 `--medium`。Keynote 舞台用 `role="stage"` 登记无字底图，上叠原生遮罩和可编辑文字。
 - **v4.7 · 交互配色。** `--p-action*` 及配套变量覆盖默认、悬停、按下、焦点、禁用。原 `swatch.html` 内可试五态与带色相的阴影。
 - **v4.8 · 机构投研品牌。** `institutional-equity` 用暖象牙底、深海军蓝和铜色呈现密集研究表格、甘特图、估值图与敏感性指标。[品牌预设](skill/brands/institutional-equity.yaml)
 - **v4.8 · Forge 上下游联动。** 上游分析以脚本复算关键数字，把事实、未知项与证伪条件写进 brief。下游对交互式 `Operate` HTML 执行 3-Proof Cap-3，实测焦点和实时播报，最多修复并复验三条已证实的缺陷。[技能流程](skill/SKILL.md)
+- **v4.9 · [跨媒介双层艺术指导](skill/references/art-direction.md)。** 先用辨识度高的轮廓和可见名称点明对象，再用至少三条事实决定 SVG 海报、交互仪器、动效或决策简报的版式与时序。
+- **v4.9 · 语义与状态检查。** `B-facts` 检出数值错配、正负号遗漏和比较符反转。`B-liveness` 先改变输入，再验证重置。键盘焦点环在页面和卡片底色上的对比度均达到 3:1 以上。
 
 ## 用 Prism 做第一个任务
 
@@ -91,7 +93,7 @@ python3 skill/scripts/prism.py inspect out.pptx --brief brief.json --out-dir ins
 
 在 `lookup` 命令后接 `| wc -c` 可测输出大小。1.09 ms 是 v3.1 在 25 个新进程中首次调用 `prism.lookup()` 的中位数，计入目录与品牌 YAML 解析。
 
-v4.8.0 发布回归使用 `python3 -m pytest -q -m 'not slow' -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`。隐私守卫另外扫描公开文件。
+v4.9.0 发布回归使用 `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`。隐私守卫另外扫描公开文件。
 
 </details>
 
@@ -129,8 +131,9 @@ v4.8.0 发布回归使用 `python3 -m pytest -q -m 'not slow' -k 'not test_priva
 python3 skill/scripts/prism.py diagnose 'out.html?view=grid' --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
 ```
 
-- 长页滚到中段时，`B-sticky-seam` 会报告相邻吸顶栏或固定栏之间 1–16 px 的缝隙，并给出两个元素、坐标和滚动位置。检查后回到页首操作控件。Track R 在 `diagnose` 后必须实看同一页面状态的首屏和中段两张视口截图。
-- `B-geometry` 根据各层滚动容器裁剪后的可见文字检测碰撞。`B-liveness` 跳过明确禁用的控件。
+- 长页滚到中段时，`B-sticky-seam` 会报告相邻吸顶栏或固定栏之间大于 2 px 且不超过 16 px 的缝隙，并给出两个元素、坐标和滚动位置。检查后回到页首操作控件。Track R 在 `diagnose` 后必须实看同一页面状态的首屏和中段两张视口截图。
+- `B-geometry` 根据各层滚动容器裁剪后的可见文字检测碰撞。`B-liveness` 逐个操作可用控件，先改值，再验证重置。
+- `B-facts` 核对可见 SVG 文字、正负号和比较符。`fact_tuples` 和 `must_include` 按行或卡片核对，备注需显式声明 `scope: notes`。参见[跨媒介艺术指导](skill/references/art-direction.md)。
 - PPTX 的 `B-contrast` 按 Z 序取底：透明文本框对照它下方已绘制的内容测对比度，而不是幻灯片背景。
 - `D-carditis` 只统计卡片尺寸的描边容器（宽 ≥ 页宽 13%、高 ≥ 页高 12%）。线条、连接线、箭头、自由曲线和小徽标不再抬高 `boxed_per_view`。
 - 三项可豁免的 minor 诊断分别检查面板下方还有内容却缺渐隐提示（`D-scroll-clip`）、顶部 160 px 的控件出现超过三组高彩度色相（`D-chrome-chroma`）、相邻数字重复或币种与标题地区不符（`D-copy-hygiene`）。卡片混用超过三档正圆角也会触发 `R-nested-card`。

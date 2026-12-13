@@ -2,11 +2,11 @@
 
 **Stop letting AI generate purple-gradient slop and uneditable slide screenshots.**
 
-Prism v4.8.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
+Prism v4.9.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
 Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
-[![v4.8.0](https://img.shields.io/badge/version-v4.8.0-171717.svg)](pyproject.toml)
-[![373 tests passing](https://img.shields.io/badge/tests-373%20passing-171717.svg)](tests/)
+[![v4.9.0](https://img.shields.io/badge/version-v4.9.0-171717.svg)](pyproject.toml)
+[![399 tests passing](https://img.shields.io/badge/tests-399%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
@@ -46,16 +46,18 @@ A **4-swimlane Gantt schedule**, a **sum-of-the-parts (SOTP) three-line table**,
 
 [![Two Institutional Equity Research slides showing a four-swimlane Gantt schedule and an editable SOTP table beside a football field valuation chart.](docs/assets/equity-deck-showcase.png)](docs/assets/equity-deck-showcase.png)
 
-| Lookup payload | Median cold lookup | v4.8.0 regression suite |
+| Lookup payload | Median cold lookup | v4.9.0 regression suite |
 |:---|:---|:---|
-| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **373 tests passing** |
+| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **399 tests passing** |
 
-## What's New in v4.6–v4.8
+## What's New in v4.6–v4.9
 
 - **v4.6 · One medium contract.** `--medium` applies across `lookup`, `palette`, `diagnose`, `inspect`, and `verify`. The Keynote `role="stage"` protocol places native editable text and a scrim over a text-free backdrop.
 - **v4.7 · Interactive color.** `--p-action*` and companion tokens cover default, hover, pressed, focus, and disabled states. The existing `swatch.html` shows all five with hue-tinted shadows.
 - **v4.8 · Institutional equity preset.** `institutional-equity` pairs warm ivory, deep navy, and copper with layouts for dense research tables, Gantt schedules, valuation charts, and sensitivity callouts. [Brand preset](skill/brands/institutional-equity.yaml)
 - **v4.8 · Forge hooks.** Upstream analysis recomputes key figures and records facts, unknowns, and kill switches in the brief. For interactive `Operate` HTML, the downstream 3-Proof Cap-3 audit checks focus and live announcements in a browser, then fixes and retests up to three proven issues. [Skill workflow](skill/SKILL.md)
+- **v4.9 · [Cross-media art direction](skill/references/art-direction.md).** Give the subject a recognizable shape and a visible name. Then use at least three facts to set the layout or timing for an SVG poster, interactive instrument, kinetic sequence, or decision brief.
+- **v4.9 · Semantic and stateful checks.** `B-facts` catches swapped values, missing signs, and reversed comparisons. `B-liveness` changes inputs before testing reset. Keyboard focus rings reach at least 3:1 contrast on both page and card backgrounds.
 
 ## Use Prism on your first job
 
@@ -91,7 +93,7 @@ python3 skill/scripts/prism.py inspect out.pptx --brief brief.json --out-dir ins
 
 Pipe the `lookup` command to `wc -c` to check the payload size. The 1.09 ms median covers the first call to `prism.lookup()` in 25 fresh processes on v3.1, including catalog and brand YAML parsing.
 
-The v4.8.0 release regression was run with `python3 -m pytest -q -m 'not slow' -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The separate privacy guard scans the public tree.
+The v4.9.0 release regression was run with `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The separate privacy guard scans the public tree.
 
 </details>
 
@@ -129,8 +131,9 @@ The v4.8.0 release regression was run with `python3 -m pytest -q -m 'not slow' -
 python3 skill/scripts/prism.py diagnose 'out.html?view=grid' --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
 ```
 
-- On a long page, `B-sticky-seam` reports a 1–16 px gap between adjacent pinned bars at mid-scroll. The report names both elements and gives their coordinates. The browser returns to the top before operating controls. Track R requires visual review of top and mid-scroll screenshots of the same state after `diagnose`.
-- `B-geometry` measures text collisions inside the visible bounds of each scroll container. `B-liveness` skips explicitly disabled controls.
+- On a long page, `B-sticky-seam` reports gaps over 2 px and up to 16 px between adjacent pinned bars at mid-scroll. The report names both elements and gives their coordinates. The browser returns to the top before operating controls. Track R requires visual review of top and mid-scroll screenshots of the same state after `diagnose`.
+- `B-geometry` measures text collisions inside the visible bounds of each scroll container. `B-liveness` exercises each enabled control and checks reset after changing state.
+- `B-facts` checks visible SVG labels, signs and comparators. Terms in each tuple or `must_include` list must share a row or card. Speaker notes require explicit `scope: notes`. See [Cross-media art direction](skill/references/art-direction.md).
 - PPTX `B-contrast` follows Z-order: a transparent text box is measured against whatever is already painted beneath it, not against the slide background.
 - `D-carditis` counts only card-sized bordered containers (at least 13% of slide width and 12% of height). Lines, connectors, arrows, freeforms and small badges no longer inflate `boxed_per_view`.
 - Three waivable minor diagnostics cover scroll panels with more content below and no bottom fade (`D-scroll-clip`), more than three vivid hue groups in the top 160 px of UI chrome (`D-chrome-chroma`), and repeated numbers or unexpected currency tokens (`D-copy-hygiene`). `R-nested-card` also reports more than three distinct positive corner radii.

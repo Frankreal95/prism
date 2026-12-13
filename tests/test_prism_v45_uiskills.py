@@ -1,5 +1,8 @@
 """v4.5 Bucket A (micro-physics CSS + 4 DOM diagnostics) & Bucket B.1 (palette --from img/url + deconstruct --grid/--pick)."""
+from contextlib import redirect_stdout
 from functools import partial
+from io import StringIO
+from unittest.mock import patch
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -55,6 +58,33 @@ def serve_dir(directory):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, f"http://127.0.0.1:{server.server_port}"
+
+
+def run_url_fixture(page, command, *args):
+    try:
+        server, base = serve_dir(page.parent)
+    except PermissionError:
+        # Some macOS sandboxes prohibit binding loopback. Feed the same HTML to
+        # Chromium at an HTTP origin and exercise the full CLI and DOM probes.
+        from playwright.sync_api import BrowserContext
+        new_page = BrowserContext.new_page
+        url = f"http://127.0.0.1/{page.name}"
+
+        def routed_page(context):
+            tab = new_page(context)
+            tab.route(url, lambda route: route.fulfill(path=page, content_type="text/html"))
+            return tab
+
+        out = StringIO()
+        with patch.object(BrowserContext, "new_page", routed_page), redirect_stdout(out):
+            assert prism.main([command, *[url if arg is None else arg for arg in args]]) == 0
+        return json.loads(out.getvalue())
+    try:
+        url = f"{base}/{page.name}"
+        return json.loads(run(command, *[url if arg is None else arg for arg in args]).stdout)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 # ---------------------------------------------------------------- Bucket A: motion.css + 4 DOM diagnostics
@@ -214,11 +244,7 @@ def test_palette_from_url_consent_canvas_fallback_and_untrusted_tag(tmp_path):
         ctx.fillStyle = '#C2410C'; ctx.fillRect(500, 0, 500, 600);
       </script>
     </body></html>""", encoding="utf-8")
-    server, url = serve_dir(tmp_path)
-    try:
-        res = json.loads(run("palette", "--from", url + "/index.html").stdout)
-    finally:
-        server.shutdown()
+    res = run_url_fixture(page, "palette", "--from", None)
     src = res["source_palette"]
     assert res["mode"] == "remaster" and src["source_kind"] == "url"
     assert src["untrusted_source_data"] is True
@@ -271,11 +297,7 @@ def test_deconstruct_html_and_url_taste_dna_keyframes_hover_and_grid(tmp_path):
     assert dna["untrusted_source_data"] is True
     assert Path(res["grid"]).exists() and res["picks"][0]["hex"] == "#F4F5F0"
 
-    server, url = serve_dir(tmp_path)
-    try:
-        ures = json.loads(run("deconstruct", url + "/taste.html", "--pick", "4,4").stdout)
-    finally:
-        server.shutdown()
+    ures = run_url_fixture(page, "deconstruct", None, "--pick", "4,4")
     assert ures["kind"] == "url" and ures["untrusted_source_data"] is True
     assert "livePulse" in ures["taste_dna"]["keyframes"]["used"]
     assert "deadSpin" in ures["taste_dna"]["keyframes"]["unused"]

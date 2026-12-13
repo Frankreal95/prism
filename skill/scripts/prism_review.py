@@ -6,6 +6,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from io import BytesIO
 from pathlib import Path
@@ -117,9 +118,17 @@ def render_pages(path, brief, work, launch_chromium, word_counts=None, viewports
         binary = shutil.which("soffice") or shutil.which("libreoffice")
         if not binary:
             raise ValueError("Install LibreOffice (soffice) to inspect PPTX.")
-        run_renderer([binary, f"-env:UserInstallation={(work / 'profile').as_uri()}", "--headless",
-                      "--convert-to", "pdf", "--outdir", str(work), str(path)])
         pdf = work / path.with_suffix(".pdf").name
+        try:
+            run_renderer([binary, f"-env:UserInstallation={(work / 'profile').as_uri()}", "--headless",
+                          "--convert-to", "pdf", "--outdir", str(work), str(path)])
+        except ValueError as exc:
+            # Sandboxed macOS can deny soffice's IPC even in headless mode.
+            if (sys.platform != "darwin" or not isinstance(exc.__cause__, subprocess.CalledProcessError)
+                    or not Path("/Applications/LibreOffice.app/Contents/Frameworks/libmergedlo.dylib").is_file()):
+                raise
+            print("prism: soffice failed, retrying PDF export with LibreOfficeKit.", file=sys.stderr)
+            run_renderer([sys.executable, str(Path(__file__).with_name("prism_lok.py")), str(path), str(pdf)])
         if not pdf.is_file():
             raise ValueError("LibreOffice produced no PDF. Check the input presentation.")
         return pdf_pages(pdf, work, word_counts)

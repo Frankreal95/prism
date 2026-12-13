@@ -77,7 +77,7 @@ def test_explicit_k_shapes_every_scheme(k, ratio, markers):
         assert s["ratio"] == ratio and s.get("markers") == markers and sum(h["share"] for h in s["hues"]) == 100
         assert [h["role"] for h in s["hues"]] == [f"c{i}" for i in range(1, k + 1)]
         assert s["focal"] in {h["hex"] for h in s["hues"]}
-        names = {"--p-ground", "--p-surface", "--p-ink", "--p-muted", "--p-line"}
+        names = {"--p-bg", "--p-ground", "--p-surface", "--p-ink", "--p-muted", "--p-line"}
         names |= {f"--p-c{i}{suffix}" for i in range(1, k + 1) for suffix in ("", "-tint", "-fill-ink")} | {"--p-focal"}
         names |= {"--p-action", "--p-action-ink", "--p-action-hover", "--p-action-active", "--p-focus-ring",
                   "--p-disabled-bg", "--p-disabled-ink", "--p-shadow-sm", "--p-shadow-md"}
@@ -92,6 +92,7 @@ def test_wcag_grayscale_cvd_and_slop_guarantees():
         for s in result["schemes"]:
             where = f"{intent}/{axes}/{k}/{s['id']}"
             g, surf = s["ground"], s["surface"]
+            assert min(color.contrast(s["css_vars"]["--p-focus-ring"], bg) for bg in (g, surf)) >= 3, where
             assert color.contrast(s["ink"], g) >= 10.5 and color.contrast(s["ink"], surf) >= 10.5, where
             assert color.contrast(s["ink_muted"], g) >= 4.8, where
             for h in s["hues"]:

@@ -1,5 +1,5 @@
 [
-  {"id": "company", "value": "VeloCloud Analytics"},
+  {"id": "company", "must_include": [{"regex": "(?i)\\bVeloCloud Analytics\\b"}]},
   {"id": "period", "value": "Q3 2026"},
   {"id": "arr", "value": "$18.4M"},
   {"id": "arr_growth", "must_include": ["+42%", "YoY"]},
