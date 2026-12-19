@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prism-design.local/schemas/pack-spec.v1.schema.json",
+  "title": "Prism Cohesive Asset Pack Manifest v1",
+  "description": "Backward-compatible schema for assets.json supporting optional top-level pack_spec studio anchors and optional per-asset composition metadata.",
+  "oneOf": [
+    {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "assets"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "pack_spec": {
+          "$ref": "#/$defs/pack_spec"
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "hex_color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "nonempty_string": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "norm_rect": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "prefixItems": [
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 }
+      ],
+      "items": false,
+      "description": "Normalized [x0, y0, x1, y1] coordinates from top-left origin in [0, 1]."
+    },
+    "pack_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "ground",
+        "edge_mode"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "ground": {
+          "$ref": "#/$defs/hex_color"
+        },
+        "edge_mode": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "transparent"
+          ]
+        },
+        "identity": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "materials": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nonempty_string"
+          }
+        },
+        "lighting": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/nonempty_string"
+            },
+            "temperature_k": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "rim": {
+              "$ref": "#/$defs/nonempty_string"
+            }
+          }
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "projection": {
+              "$ref": "#/$defs/nonempty_string"
+            },
+            "lens_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "canvas": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ratio": {
+              "$ref": "#/$defs/nonempty_string"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "constraints": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "no_text": {
+              "type": "boolean"
+            },
+            "no_watermark": {
+              "type": "boolean"
+            },
+            "no_ui": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "role"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "licensed",
+            "generated"
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "credit": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "caption": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "caption_selector": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "slide": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "real_person": {
+          "type": "boolean"
+        },
+        "src": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "shot": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "subject_box": {
+          "$ref": "#/$defs/norm_rect"
+        },
+        "safe_rect": {
+          "$ref": "#/$defs/norm_rect"
+        },
+        "reference_assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonempty_string"
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/nonempty_string" },
+              { "type": "object" }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

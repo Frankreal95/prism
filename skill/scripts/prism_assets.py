@@ -10,8 +10,20 @@ from zipfile import ZipFile
 from PIL import Image, ImageChops
 
 
+def _check_norm_rect(rect, label):
+    if not isinstance(rect, list) or len(rect) != 4:
+        raise ValueError(f"{label} must be a 4-element normalized [x0, y0, x1, y1] array")
+    for val in rect:
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or not (0.0 <= float(val) <= 1.0):
+            raise ValueError(f"{label} entries must be finite numbers in [0, 1]")
+    if not (float(rect[0]) < float(rect[2]) and float(rect[1]) < float(rect[3])):
+        raise ValueError(f"{label} must satisfy x0 < x1 and y0 < y1")
+
+
 def read_manifest(path):
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if isinstance(data, dict) and data.get("pack_spec") is not None and not isinstance(data.get("pack_spec"), dict):
+        raise ValueError("pack_spec must be a JSON object")
     entries = data.get("assets") if isinstance(data, dict) else data
     if not isinstance(entries, list):
         raise ValueError("--assets requires an assets array")
@@ -24,6 +36,20 @@ def read_manifest(path):
         for key in ("credit", "license", "caption", "notes", "selector", "caption_selector", "shape"):
             if key in entry and not isinstance(entry[key], str):
                 raise ValueError(f"{entry['id']}.{key} must be text")
+        for key in ("src", "shot"):
+            if key in entry and (not isinstance(entry[key], str) or not entry[key].strip()):
+                raise ValueError(f"{entry['id']}.{key} must be nonempty text")
+        for key in ("subject_box", "safe_rect"):
+            if key in entry:
+                _check_norm_rect(entry[key], f"{entry['id']}.{key}")
+        if "reference_assets" in entry:
+            refs = entry["reference_assets"]
+            if not isinstance(refs, list) or not all(isinstance(r, str) and r.strip() for r in refs):
+                raise ValueError(f"{entry['id']}.reference_assets must be an array of nonempty strings")
+        if "layers" in entry:
+            layers = entry["layers"]
+            if not isinstance(layers, list) or not all((isinstance(x, str) and x.strip()) or isinstance(x, dict) for x in layers):
+                raise ValueError(f"{entry['id']}.layers must be an array of nonempty strings or objects")
         if "real_person" in entry and not isinstance(entry["real_person"], bool):
             raise ValueError("real_person must be true or false")
         ids.add(entry["id"])

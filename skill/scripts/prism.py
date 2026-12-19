@@ -104,6 +104,20 @@ SAFETY_RULES = {
     "D-step-order": ("step_order", "major", "reading-order", "A later numbered step appears above the fold while an earlier step sits below it.",
                      "Place earlier steps inside the initial viewport ahead of or alongside later steps."),
 }
+PACK_RULES = {
+    "D-pack-ground": ("asset_ground", "minor", "asset-cohesion",
+                      "Stage asset perimeter deviates from the declared pack_spec.ground color.",
+                      "Adjust lighting/backdrop or re-export the asset so outer border pixels match pack_spec.ground in OKLab."),
+    "D-pack-drift": ("asset_drift", "minor", "asset-cohesion",
+                     "Stage assets within the same pack_spec drift apart in background tone.",
+                     "Re-grade or regenerate drifting stage shots against the hero reference ground."),
+    "D-pack-safe-space": ("asset_safe_space", "minor", "composition",
+                          "The declared safe_rect for native typography contains high contrast and busy detail.",
+                          "Reposition the subject or widen clean studio negative space in safe_rect; verify overlay text with B-contrast."),
+    "D-pack-seam": ("asset_seam", "minor", "asset-cohesion",
+                    "A visible rectangular seam separates the rendered image edge from the page ground.",
+                    "Remove unintended CSS filters/compression mismatches or align the container background with pack_spec.ground."),
+}
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
     "R-template-punct": ("Repeated decorative punctuation distracts from navigation.", "Keep separators and symbols that distinguish meaningful actions."),
@@ -601,6 +615,10 @@ def explain(rule_id):
         return dict(kind="reflex", id=rule_id, harm=harm, fix=fix, waivable=True)
     if rule_id in SAFETY_RULES:
         metric, severity, mechanism, harm, fix = SAFETY_RULES[rule_id]
+        return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, mechanism=mechanism,
+                    confidence="measured", severity=severity, waivable=True)
+    if rule_id in PACK_RULES:
+        metric, severity, mechanism, harm, fix = PACK_RULES[rule_id]
         return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, mechanism=mechanism,
                     confidence="measured", severity=severity, waivable=True)
     if rule_id == "hard:assets":
@@ -2614,7 +2632,7 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             "act_ids": sb_check["act_ids"],
             "advisories": sb_check["advisories"],
         }
-    known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys()
+    known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys() | PACK_RULES.keys()
     waived, reflex_reasons = [], {}
     for item in waive:
         fid, sep, reason = item.partition(":")
@@ -2639,6 +2657,20 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     path, query = inspection_target(path, query)
     mapping = parse_locale_currency(locale_currency) if locale_currency is not None else None
     manifest = companion("prism_assets").read_manifest(assets) if assets is not None else None
+    asset_pack_summary = None
+    asset_pack_findings = []
+    if assets is not None:
+        raw_assets = json.loads(Path(assets).read_text(encoding="utf-8-sig"))
+        if isinstance(raw_assets, dict) and raw_assets.get("pack_spec") is not None:
+            pack_result = load_lib("asset_pack").check_pack(assets)
+            asset_pack_findings = pack_result["findings"]
+            asset_pack_summary = {
+                "pack_id": pack_result["pack_id"],
+                "ground": pack_result["ground"],
+                "assets_checked": pack_result["assets_checked"],
+                "unverified": pack_result["unverified"],
+                "drift": pack_result["drift"],
+            }
     report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True,
                                   assets=manifest, viewports=viewports, query=query)
     if "primaryTitles" in raw:
@@ -2683,6 +2715,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             hits.append(dict(id=fid, tier="reflex", severity="minor", mechanism="visual-repetition",
                              measured=" | ".join(evidence), why_it_hurts_scenario=harm,
                              causal_fix=fix, waivable=True, confidence="heuristic"))
+    if asset_pack_findings:
+        hits.extend(asset_pack_findings)
     hits.sort(key=lambda f: f["severity"] != "major")
     waived_ids = {w["id"] for w in waived}
     checks = report["boundary_checks"]
@@ -2693,6 +2727,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
         result["baseline_triage"] = compute_baseline_triage(raw)
     if story_summary is not None:
         result["story"] = story_summary
+    if asset_pack_summary is not None:
+        result["asset_pack"] = asset_pack_summary
     return result
 
 
@@ -2872,6 +2908,14 @@ def main(argv=None):
     sb_check.add_argument("--assets", type=Path, metavar="FILE", help="Optional assets.json manifest for reference and ground checks")
     sb_check.add_argument("--lock", type=Path, metavar="FILE", help="Write a workflow lock file when all hard checks pass")
     sb_check.add_argument("--out", type=Path, metavar="FILE", help="Write JSON result to file instead of stdout")
+    ap_parser = subs.add_parser("asset-prompt", help="Compile a 7-part studio asset prompt or run pack pixel checks")
+    ap_parser.add_argument("--assets", type=Path, required=True, metavar="FILE", help="assets.json manifest with pack_spec")
+    ap_mode = ap_parser.add_mutually_exclusive_group(required=True)
+    ap_mode.add_argument("--id", metavar="ASSET_ID", help="Compile prompt for a single asset id")
+    ap_mode.add_argument("--check-pack", action="store_true", help="Run D-pack-ground, D-pack-drift and D-pack-safe-space checks")
+    ap_parser.add_argument("--provider", choices=("host", "local-image", "licensed"), default="host",
+                           help="Image provider routing hint (default: host)")
+    ap_parser.add_argument("--out", type=Path, metavar="FILE", help="Write JSON result to file instead of stdout")
     for name in ("deconstruct", "extract-ir", "verify", "lookup", "diagnose"):
         sub = subs.add_parser(name)
         if name == "lookup":
@@ -2962,6 +3006,8 @@ def main(argv=None):
             result = lookup(args.surface, args.intent, args.flags, args.brand, args.track)
         elif args.action == "storyboard":
             result = load_lib("storyboard").run(args)
+        elif args.action == "asset-prompt":
+            result = load_lib("asset_pack").run(args)
         elif args.action == "diagnose":
             brief_dir = args.brief.resolve().parent if args.brief else None
             result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
