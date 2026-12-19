@@ -2,10 +2,10 @@
 
 **让人一眼认出题材，让每页幻灯片都能继续编辑。**
 
-Prism v4.9.1 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
+Prism v4.9.2 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
 生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
 
-[![v4.9.1](https://img.shields.io/badge/version-v4.9.1-171717.svg)](pyproject.toml)
+[![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
 [![401 项测试通过](https://img.shields.io/badge/tests-401%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
@@ -50,7 +50,9 @@ Prism v4.9.1 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 |:---|:---|:---|
 | **< 2 KiB** JSON | **1.09 ms**（v3.1 基准） | **401 项测试通过** |
 
-## v4.6–v4.9.1 有什么新变化
+## v4.6–v4.9.2 有什么新变化
+
+- **v4.9.2 · 色相保真与更深层几何检查。** 色板新增大面积填充与图形两档角色色，让品牌色在色块和图表中保留辨识度，正文仍守住可读对比度。检查现会捕捉初始与交互后的 SVG 文字碰撞，避免自定义选中类名误判死控件，在数字事实缺失时提示近似命中片段，并标出跨首屏倒序的步骤（`D-step-order`）。
 
 - **v4.6 · 统一媒介契约。** `lookup`、`palette`、`diagnose`、`inspect`、`verify` 共用 `--medium`。Keynote 舞台用 `role="stage"` 登记无字底图，上叠原生遮罩和可编辑文字。
 - **v4.7 · 交互配色。** `--p-action*` 及配套变量覆盖默认、悬停、按下、焦点、禁用。原 `swatch.html` 内可试五态与带色相的阴影。

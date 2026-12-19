@@ -409,7 +409,13 @@ def _roles(hues, chromas, grounds, light, k, avoid_slop, paper_guard, violet_gua
         hexes = [r[3] for r in roles]
         rotate = next((j for i in range(k) for j in range(i + 1, k) if cvd_delta(hexes[i], hexes[j]) < CVD_MIN), None)
         if rotate is None and violet_guard:
-            rotate = next((i for i, value in enumerate(hexes) if default_violet(value)), None)
+            def _role_has_violet(role):
+                _, C, h, value = role
+                if default_violet(value):
+                    return True
+                vivid, _, graphic = _vivid_and_graphic(h, C, grounds, light)
+                return default_violet(vivid) or default_violet(graphic)
+            rotate = next((i for i, role in enumerate(roles) if _role_has_violet(role)), None)
         if rotate is None and ledger and any(ledger.default_palette({"headline_serif": True, "bg_hex": g,
                                                                      "accent_hexes": hexes}) for g in grounds):
             # Same reference accent as prism_ledger.default_palette.
@@ -436,6 +442,22 @@ def _on_fill(value):
     return best
 
 
+def _vivid_and_graphic(h, C, grounds, light, anchor_lc=None):
+    """Solve identity-preserving large-area fill (`vivid`), readable ink (`vivid_ink`), and WCAG 1.4.11 graphic colour."""
+    vL, vC = anchor_lc if anchor_lc is not None else ((.78 if light else .72), C)
+    vivid = oklch_hex(vL, vC, h)
+    vivid_ink = max(FILL_INKS, key=lambda ink: contrast(ink, vivid))
+    if contrast(vivid_ink, vivid) < FILL_MIN:
+        step = .005 if luminance(vivid_ink) < .5 else -.005
+        while contrast(vivid_ink, vivid) < FILL_MIN:
+            vL += step
+            if not 0 < vL < 1:
+                raise ValueError(f"No vivid lightness at hue {h:.0f} keeps a fill ink at {FILL_MIN}:1")
+            vivid = oklch_hex(vL, vC, h)
+    graphic = oklch_hex(solve_lightness(h, vC, grounds, 3.0, light, vL), vC, h)
+    return vivid, vivid_ink, graphic
+
+
 def _ui_tokens(focal, h0, light, medium):
     L, C, h = hex_oklch(focal)
     hover, active = (-.06, -.11) if light else (.07, .12)
@@ -460,7 +482,7 @@ def _ui_tokens(focal, h0, light, medium):
     }
 
 
-def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
+def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name, anchor=None):
     stage_dark = sid == "C" and medium not in ("print", "projector")
     light = not stage_dark
     if sid == "A":
@@ -499,11 +521,17 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
         ink = oklch_hex(solve_lightness(h0, .012, grounds, INK_MIN, False, .9), .012, h0)
         muted = oklch_hex(solve_lightness(h0, .014, grounds, MUTED_MIN, False, .7), .014, h0)
         hairline = oklch_hex(hex_oklch(ground)[0] + .12, .02, h0)
+    anchor_oklch = hex_oklch(anchor) if anchor is not None else None
+    anchor_lc = anchor_oklch[:2] if anchor_oklch is not None else None
+    anchor_h = anchor_oklch[2] if anchor_oklch is not None else None
     hues = []
     for i, (L, C, h, value) in enumerate(roles):
         tint = _tint(h, ink, ground, light)
+        use_anchor = anchor_lc if anchor_h is not None and hue_gap(h, anchor_h) <= 3 else None
+        vivid, vivid_ink, graphic = _vivid_and_graphic(h, C, grounds, light, use_anchor)
         lab_L, lab_C, lab_h = hex_oklch(value)
         hues.append({"role": f"c{i + 1}", "share": SHARES[k][i], "hex": value, "tint": tint, "on_fill": _on_fill(value),
+                     "vivid": vivid, "vivid_ink": vivid_ink, "graphic": graphic,
                      "contrast_on_ground": round(contrast(value, ground), 2),
                      "contrast_on_surface": round(contrast(value, surface), 2),
                      "oklch": [round(lab_L, 3), round(lab_C, 3), round(lab_h, 1)]})
@@ -511,6 +539,9 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
     css.update({f"--p-{x['role']}": x["hex"] for x in hues})
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
     css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
+    css.update({f"--p-{x['role']}-vivid": x["vivid"] for x in hues})
+    css.update({f"--p-{x['role']}-vivid-ink": x["vivid_ink"] for x in hues})
+    css.update({f"--p-{x['role']}-graphic": x["graphic"] for x in hues})
     css["--p-focal"] = hues[focal_index]["hex"]
     css.update(_ui_tokens(css["--p-focal"], h0, light, medium))
     if avoid_slop:
@@ -524,6 +555,21 @@ def build_scheme(sid, harmony, h0, k, medium, avoid_slop, theme_name):
     if k == 4:
         scheme["markers"] = MARKERS
     return scheme
+
+
+def _vivid_drift_warnings(schemes):
+    warnings = []
+    for s in schemes:
+        for x in s["hues"]:
+            vL, _, vh = hex_oklch(x["vivid"])
+            hL = hex_oklch(x["hex"])[0]
+            if 55 <= vh <= 125 and vL >= .70 and vL - hL >= .15:
+                msg = (f"{x['role']} 正文色 {x['hex']} 与大面积色 {x['vivid']} 观感差异大："
+                       f"色块、柱子、底图用 --p-{x['role']}-vivid（配 --p-{x['role']}-vivid-ink 文字），"
+                       f"只有正文与小字用 --p-{x['role']}。")
+                if msg not in warnings:
+                    warnings.append(msg)
+    return warnings
 
 
 def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, recent=()):
@@ -556,9 +602,13 @@ def generate(intent="", axes=None, brief=None, k="auto", count=3, anchor=None, r
     medium = axes.get("medium")
     plan = [("A", "counterpoint"), ("B", "wada-analogous-clash"), ("C", "stage-contrast")][:count]
     theme_name = "品牌锚色" if branded else theme["name_zh"]
-    schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, theme_name) for sid, harmony in plan]
-    return {"mode": "fresh", "k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
-            "brief_hint": {"palette_k": k}, "schemes": schemes}
+    schemes = [build_scheme(sid, harmony, h0, k, medium, not branded, theme_name, anchor=anchor) for sid, harmony in plan]
+    palette_warnings = _vivid_drift_warnings(schemes)
+    result = {"mode": "fresh", "k": k, "k_basis": basis, "h0": round(h0, 1), "seed": seed, "medium": medium, "ledger": ledger_info,
+              "brief_hint": {"palette_k": k}, "schemes": schemes}
+    if palette_warnings:
+        result["palette_warnings"] = palette_warnings
+    return result
 
 
 # ---------------------------------------------------------------- remaster (--from) & multimodal taste capture
@@ -1327,15 +1377,20 @@ def build_remaster_scheme(sid, base_hues, k, medium, h_primary):
         hairline = oklch_hex(hex_oklch(ground)[0] + .12, .02, h_ink)
     hues = []
     for i, (L, C, h, value) in enumerate(roles):
+        vivid, vivid_ink, graphic = _vivid_and_graphic(h, C, grounds, light)
         lab_L, lab_C, lab_h = hex_oklch(value)
         hues.append({"role": f"c{i + 1}", "share": SHARES[k][i], "hex": value, "tint": _tint(h, ink, ground, light),
-                     "on_fill": _on_fill(value), "contrast_on_ground": round(contrast(value, ground), 2),
+                     "on_fill": _on_fill(value), "vivid": vivid, "vivid_ink": vivid_ink, "graphic": graphic,
+                     "contrast_on_ground": round(contrast(value, ground), 2),
                      "contrast_on_surface": round(contrast(value, surface), 2),
                      "oklch": [round(lab_L, 3), round(lab_C, 3), round(lab_h, 1)]})
     css = {"--p-ground": ground, "--p-bg": ground, "--p-surface": surface, "--p-ink": ink, "--p-muted": muted, "--p-line": hairline}
     css.update({f"--p-{x['role']}": x["hex"] for x in hues})
     css.update({f"--p-{x['role']}-tint": x["tint"] for x in hues})
     css.update({f"--p-{x['role']}-fill-ink": x["on_fill"] for x in hues})
+    css.update({f"--p-{x['role']}-vivid": x["vivid"] for x in hues})
+    css.update({f"--p-{x['role']}-vivid-ink": x["vivid_ink"] for x in hues})
+    css.update({f"--p-{x['role']}-graphic": x["graphic"] for x in hues})
     css["--p-focal"] = hues[0]["hex"]
     css.update({f"--p-{name.replace('_', '-')}": layers[name] for name in
                 ("anchor_dark", "anchor_ink", "recessed", "recessed_line", "recessed_ink")})
@@ -1390,6 +1445,9 @@ def generate_remaster(from_path, axes=None, brief=None, k="auto", count=3, inten
                     f"D-default-violet: extracted hue {e['hex']} ({e['oklch'][2]:.1f}°) hits default_violet() without an "
                     f"explicit brand anchor (缺陷紫/模板紫风险；若非显式品牌色，建议改用 fresh 色盘或通过 --anchor 指定品牌主色)"
                 )
+    for msg in _vivid_drift_warnings(schemes):
+        if msg not in palette_warnings:
+            palette_warnings.append(msg)
     result = {"mode": "remaster", "source_palette": source, "k": k, "k_basis": basis, "h0": round(h_primary, 1),
               "medium": medium, "brief_hint": {"palette_k": k}, "schemes": schemes}
     if palette_warnings:
@@ -1449,7 +1507,9 @@ def swatch_html(result, intent=""):
         ratio = "".join(f'<span style="flex:{x["share"]};background:var(--p-{x["role"]})"></span>' for x in s["hues"])
         chips = "".join(
             f'<li><i style="background:var(--p-{x["role"]})"></i><b>{s["markers"][i] + " " if s["k"] == 4 else ""}'
-            f'{x["role"]}</b><code>{x["hex"]}</code><small>对底 {x["contrast_on_ground"]}:1</small></li>'
+            f'{x["role"]}</b><code>{x["hex"]}</code><small>对底 {x["contrast_on_ground"]}:1</small>'
+            f'<i class="sub" title="vivid {x["vivid"]}" style="background:var(--p-{x["role"]}-vivid)"></i><small>大面积</small>'
+            f'<i class="sub" title="graphic {x["graphic"]}" style="background:var(--p-{x["role"]}-graphic)"></i><small>图形</small></li>'
             for i, x in enumerate(s["hues"]))
         base = "".join(f'<li><i style="background:var({var});border:1px solid var(--p-line)"></i><b>{label}</b>'
                        f'<code>{s[key]}</code></li>' for key, var, label in
@@ -1472,7 +1532,7 @@ def swatch_html(result, intent=""):
 <h2>方案 {s['id']}：{html.escape(s['name_zh'])}</h2>{pick}
 <p class="sum">{html.escape(s['summary_zh'])}</p>
 <div class="ratio" title="面积比例 {s['ratio']}">{ratio}</div><p class="note">面积 {s['ratio']}，{s['k']} 色，{s['harmony']}</p>
-<ul class="chips">{chips}</ul><ul class="chips base">{base}</ul>{arch}
+<ul class="chips huechips">{chips}</ul><ul class="chips base">{base}</ul>{arch}
 <div class="sample mini-ui"><h3>季度结论：两条路径的差距在收窄</h3>
 <p>正文用 ink 色排在卡片表面上，检查长段落是否舒适；颜色只负责区分对象，结论仍由文字和位置说清楚。</p>
 <div class="ui-actions" role="group" aria-label="按钮状态">
@@ -1488,6 +1548,7 @@ def swatch_html(result, intent=""):
     letters = "/".join(s["id"] for s in result["schemes"])
     extra = REMASTER_CSS.format(width=count * 452 - 16) if remaster else ""
     source = _source_block(result["source_palette"]) if remaster else ""
+    warn_block = "".join(f'<p>{html.escape(w)}</p>' for w in result.get("palette_warnings") or ())
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Prism 色系 {letters}</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#E7E8EA;color:#15171C;
@@ -1500,7 +1561,9 @@ header p{{margin:4px 0 0;color:#4A4F59}}
 .sum{{margin:8px 0 14px;color:var(--p-muted)}}.note{{margin:6px 0 12px;font-size:13px;color:var(--p-muted)}}
 .ratio{{display:flex;height:14px;border-radius:7px;overflow:hidden}}
 .chips{{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}}
+.huechips{{grid-template-columns:1fr}}
 .chips li{{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}}.chips i{{width:22px;height:22px;border-radius:5px;flex:none}}
+.chips i.sub{{width:14px;height:14px;border-radius:3px;border:1px solid var(--p-line)}}
 .chips code{{font:12px ui-monospace,Menlo,Consolas,monospace}}.chips small{{color:var(--p-muted)}}
 .sample{{background:var(--p-surface);border:1px solid var(--p-line);border-radius:8px;box-shadow:var(--p-shadow-md);
 margin-top:14px;padding:16px 16px 4px}}
@@ -1519,7 +1582,7 @@ border:1px solid var(--p-line);border-radius:8px;box-shadow:var(--p-shadow-sm)}}
 .tag.pending{{border-style:dashed;color:var(--p-muted);border-color:var(--p-muted)}}.tag.focal{{border-color:transparent}}
 .muted{{color:var(--p-muted);font-size:13px}}
 {extra}</style></head><body><header><h1>选一套色系：回复 {letters}</h1>
-<p>{html.escape(intent) or "未提供主题"} · 每套都已过 WCAG 对比度、灰度阶与红绿色盲检查；页面只需替换 --p-* 变量即可切换。</p></header>
+<p>{html.escape(intent) or "未提供主题"} · 每套都已过 WCAG 对比度、灰度阶与红绿色盲检查；页面只需替换 --p-* 变量即可切换。</p>{warn_block}</header>
 {source}<div class="row">{"".join(panels)}</div></body></html>
 """
 

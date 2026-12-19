@@ -78,7 +78,7 @@ def test_explicit_k_shapes_every_scheme(k, ratio, markers):
         assert [h["role"] for h in s["hues"]] == [f"c{i}" for i in range(1, k + 1)]
         assert s["focal"] in {h["hex"] for h in s["hues"]}
         names = {"--p-bg", "--p-ground", "--p-surface", "--p-ink", "--p-muted", "--p-line"}
-        names |= {f"--p-c{i}{suffix}" for i in range(1, k + 1) for suffix in ("", "-tint", "-fill-ink")} | {"--p-focal"}
+        names |= {f"--p-c{i}{suffix}" for i in range(1, k + 1) for suffix in ("", "-tint", "-fill-ink", "-vivid", "-vivid-ink", "-graphic")} | {"--p-focal"}
         names |= {"--p-action", "--p-action-ink", "--p-action-hover", "--p-action-active", "--p-focus-ring",
                   "--p-disabled-bg", "--p-disabled-ink", "--p-shadow-sm", "--p-shadow-md"}
         assert set(s["css_vars"]) == names

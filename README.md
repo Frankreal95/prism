@@ -2,10 +2,10 @@
 
 **Give each subject a distinctive visual identity and keep slides editable.**
 
-Prism v4.9.1 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
+Prism v4.9.2 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
 Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
-[![v4.9.1](https://img.shields.io/badge/version-v4.9.1-171717.svg)](pyproject.toml)
+[![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
 [![401 tests passing](https://img.shields.io/badge/tests-401%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
@@ -50,7 +50,9 @@ A **4-swimlane Gantt schedule**, a **sum-of-the-parts (SOTP) three-line table**,
 |:---|:---|:---|
 | **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **401 tests passing** |
 
-## What's New in v4.6–v4.9.1
+## What's New in v4.6–v4.9.2
+
+- **v4.9.2 · Color fidelity and deeper geometry checks.** Palettes add vivid fill and graphic roles so brand hues keep their identity on large blocks and charts while text stays readable. Checks now catch SVG text collisions both initially and after interactions, avoid false dead-control reports on custom active classes, surface near-miss snippets on missing numeric facts, and flag out-of-order steps split across the fold (`D-step-order`).
 
 - **v4.6 · One medium contract.** `--medium` applies across `lookup`, `palette`, `diagnose`, `inspect`, and `verify`. The Keynote `role="stage"` protocol places native editable text and a scrim over a text-free backdrop.
 - **v4.7 · Interactive color.** `--p-action*` and companion tokens cover default, hover, pressed, focus, and disabled states. The existing `swatch.html` shows all five with hue-tinted shadows.

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter, defaultdict
 from functools import lru_cache
 from io import BytesIO
@@ -90,6 +91,8 @@ SAFETY_RULES = {
                          "Transition only specific compositor properties (transform, opacity, color, border-color) instead of all."),
     "D-overlay-overscroll": ("overlay_overscroll", "minor", "scroll-containment", "A scrollable modal, drawer or overlay chains scroll inertia into the page behind it.",
                              "Add overscroll-behavior: contain to scrollable dialogs, drawers and overlays."),
+    "D-step-order": ("step_order", "major", "reading-order", "A later numbered step appears above the fold while an earlier step sits below it.",
+                     "Place earlier steps inside the initial viewport ahead of or alongside later steps."),
 }
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
@@ -1049,6 +1052,76 @@ DOM_CLIPPING = r"""
   }
 """
 
+SVG_TEXT_OVERLAPS = """() => {
+  const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const textIndex = new Map([...document.querySelectorAll('svg text')].map((el, i) => [el, i]));
+  const seenNodes = new Set();
+  const seenPairs = new Set();
+  const pairs = [];
+  for (const svg of document.querySelectorAll('svg')) {
+    if (!visible(svg) || svg.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+    const sr = svg.getBoundingClientRect();
+    if (sr.width <= 0 || sr.height <= 0) continue;
+    const frags = [];
+    const walker = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT);
+    let node;
+    while (node = walker.nextNode()) {
+      if (seenNodes.has(node)) continue;
+      seenNodes.add(node);
+      const txt = node.textContent.trim();
+      if (!txt) continue;
+      const parent = node.parentElement;
+      if (!parent || !visible(parent) || parent.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+      const owner = parent.closest('text');
+      if (!owner || !svg.contains(owner) || !visible(owner)) continue;
+      const ownerId = textIndex.get(owner);
+      if (ownerId === undefined) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const tr of range.getClientRects()) {
+        if (tr.width > 1 && tr.height > 1) frags.push({owner, ownerId, tr, txt});
+      }
+    }
+    for (let i = 0; i < frags.length; i++) {
+      for (let j = i + 1; j < frags.length; j++) {
+        const a = frags[i], b = frags[j];
+        if (a.owner === b.owner) continue;
+        const dx = Math.min(a.tr.right, b.tr.right) - Math.max(a.tr.left, b.tr.left);
+        const dy = Math.min(a.tr.bottom, b.tr.bottom) - Math.max(a.tr.top, b.tr.top);
+        if (dx > 2 && dy > 2) {
+          const lo = Math.min(a.ownerId, b.ownerId), hi = Math.max(a.ownerId, b.ownerId);
+          const key = lo + ':' + hi;
+          if (seenPairs.has(key)) continue;
+          seenPairs.add(key);
+          pairs.push({a: a.txt.slice(0, 60), b: b.txt.slice(0, 60), key});
+        }
+      }
+    }
+  }
+  return pairs;
+}"""
+
+STEP_ORDER_SCAN = r"""() => {
+  const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const zh = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
+  const re = /^(第\s*([一二三四五六七八九十]|\d+)\s*步|步骤\s*(\d+)|Step\s*(\d+)\b)/i;
+  const steps = [];
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.closest('script,style,template,defs,clipPath,mask,pattern,marker,symbol,nav,[role=navigation]') || !visible(e)) continue;
+    const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    const m = own.match(re);
+    if (!m) continue;
+    const isHeading = e.matches('h1,h2,h3,h4,h5,h6,[role=heading]');
+    if (!isHeading && [...own.slice(m[0].length).trim()].length > 24) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    const raw = m[2] || m[3] || m[4];
+    const num = zh[raw] || parseInt(raw, 10);
+    if (num >= 1) steps.push({num, top: r.top + window.scrollY});
+  }
+  return steps;
+}"""
+
 DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
   const textVisible = e => visible(e) || (getComputedStyle(e).display==='contents' &&
@@ -1325,6 +1398,8 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
       }
     }
   }
+  for (const item of (""" + SVG_TEXT_OVERLAPS + r""")()) overlaps.push([item.a, item.b]);
+  const steps = forDiagnosis ? (""" + STEP_ORDER_SCAN + r""")() : [];
   const items = sel => [...document.querySelectorAll(sel)].filter(visible).map(e=>e.innerText ?? e.textContent);
   const borders=[...document.body.querySelectorAll('*')].filter(e=>visible(e) && !e.closest('svg,img') &&
     ['Top','Right','Bottom','Left'].some(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length;
@@ -1390,7 +1465,7 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
     headings:items('h1,h2,h3,h4,h5,h6'), bullets:items('li'), overlaps,
     opticalMargins:[...opticalMargins].filter(([p])=>!margins.has(p)).map(([p,texts])=>[p.id||p.tagName,[...texts]]),
     negative_margins:[...margins].map(e=>e.id||e.tagName), bordered_container_count:borders,
-    scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),innerWidth};
+    scrollWidth:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),innerWidth,steps};
 }"""
 
 RESET = '#reset,[data-reset],button[type="reset"],input[type="reset"]'
@@ -1415,7 +1490,7 @@ RESET_STATE = """reset => {
 }"""
 
 def test_controls(page):
-    from playwright.sync_api import Error as BrowserError
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
     controls = page.locator(CONTROL)
     scan = f"""() => {{
       const nodes = [...document.querySelectorAll({json.dumps(CONTROL)})];
@@ -1430,7 +1505,8 @@ def test_controls(page):
         const active = e.matches('.active,[aria-pressed=true],[aria-selected=true],[aria-checked=true],:checked');
         const reset = e.matches({json.dumps(RESET)});
         const choice = e.matches('[aria-pressed],[aria-selected],[aria-checked],input[type=radio]');
-        items.push({{idx, group, active, reset, choice, type:e.type || '', tag:e.localName}});
+        const label = (e.innerText || e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 20);
+        items.push({{idx, group, active, reset, choice, label, type:e.type || '', tag:e.localName}});
       }});
       return items;
     }}"""
@@ -1451,8 +1527,42 @@ def test_controls(page):
         else:
             loc.click(timeout=1200)
 
+    baseline_svg_overlaps = {item["key"] for item in page.evaluate(SVG_TEXT_OVERLAPS)}
+    post_interaction_overlaps = []
+    seen_post = set()
+
+    def settle():
+        start = time.monotonic()
+        deadline = start + 1.5
+        last = page.evaluate(SNAPSHOT)
+        quiet_since = start
+        while True:
+            now = time.monotonic()
+            if now >= deadline or (now - start >= 0.45 and now - quiet_since >= 0.15):
+                return
+            remaining_ms = max(1, min(50, int((deadline - now) * 1000)))
+            page.wait_for_timeout(remaining_ms)
+            cur = page.evaluate(SNAPSHOT)
+            if cur != last:
+                last = cur
+                quiet_since = time.monotonic()
+
+    def wait_change(before):
+        try:
+            page.wait_for_function(f"before=>({SNAPSHOT})()!==before", arg=before, timeout=750)
+        except BrowserTimeout:
+            return False
+        return True
+
+    def check_post_overlaps(target):
+        for item in page.evaluate(SVG_TEXT_OVERLAPS):
+            key = item["key"]
+            if key not in baseline_svg_overlaps and key not in seen_post:
+                seen_post.add(key)
+                post_interaction_overlaps.append([item["a"], item["b"], f"after:{target['label']}"])
+
     items = page.evaluate(scan)
-    groups, tested, dead = set(), set(), []
+    groups, tested, dead, dead_indices, proven_live = set(), set(), [], set(), set()
     resets = [item for item in items if item["reset"]]
     candidates = {i["idx"] for i in items if not i["reset"] and not i["active"]}
     initial = {r["idx"]: controls.nth(r["idx"]).evaluate(RESET_STATE) for r in resets}
@@ -1462,14 +1572,56 @@ def test_controls(page):
         for item in sorted(items, key=lambda i: i["active"]):
             groups.add(item["group"])
             tested.add(item["idx"])
-            if item["reset"]:
+            if item["idx"] in proven_live or item["reset"]:
                 continue
             before = page.evaluate(SNAPSHOT)
             try:
                 operate(item)
-                page.wait_for_function(f"before=>({SNAPSHOT})()!==before", arg=before, timeout=750)
             except BrowserError:
                 dead.append(item["group"])
+                dead_indices.add(item["idx"])
+                continue
+            if wait_change(before):
+                settle()
+                proven_live.add(item["idx"])
+                check_post_overlaps(item)
+                continue
+            peers = [p for p in page.evaluate(scan)
+                     if p["group"] == item["group"] and p["idx"] != item["idx"]
+                     and not p["reset"] and p["idx"] not in dead_indices]
+            peers.sort(key=lambda p: p["idx"] not in proven_live)
+            switched = False
+            for peer in peers:
+                peer_before = page.evaluate(SNAPSHOT)
+                try:
+                    operate(peer)
+                except BrowserError:
+                    continue
+                if wait_change(peer_before):
+                    settle()
+                    proven_live.add(peer["idx"])
+                    tested.add(peer["idx"])
+                    check_post_overlaps(peer)
+                    switched = True
+                    break
+            if not switched:
+                dead.append(item["group"])
+                dead_indices.add(item["idx"])
+                continue
+            retry_before = page.evaluate(SNAPSHOT)
+            try:
+                operate(item)
+            except BrowserError:
+                dead.append(item["group"])
+                dead_indices.add(item["idx"])
+                continue
+            if wait_change(retry_before):
+                settle()
+                proven_live.add(item["idx"])
+                check_post_overlaps(item)
+            else:
+                dead.append(item["group"])
+                dead_indices.add(item["idx"])
         items = [i for i in page.evaluate(scan) if i["idx"] not in tested]
 
     for reset in resets:
@@ -1490,7 +1642,11 @@ def test_controls(page):
                                    arg=[loc.element_handle(), initial[idx]], timeout=750)
         except BrowserError:
             dead.append(reset["group"])
-    return dict(control_groups=len(groups), dead_controls=len(dead), dead_groups=list(dict.fromkeys(dead)))
+            continue
+        settle()
+        check_post_overlaps(reset)
+    return dict(control_groups=len(groups), dead_controls=len(dead), dead_groups=list(dict.fromkeys(dead)),
+                post_interaction_overlaps=post_interaction_overlaps)
 
 def visible_anchor_count(image, samples):
     """Match the foreground inside its rendered box and test contrast against nearby painted pixels."""
@@ -1752,6 +1908,24 @@ def _primary_html_scan(page, action, medium, assets, styles, grid=None, picks=()
     return data
 
 
+def _step_order_issues(viewport_steps):
+    issues = []
+    for vp in viewport_steps:
+        w, h, steps = vp["w"], vp["h"], vp["steps"]
+        first_top = {}
+        for s in steps:
+            num, top = s["num"], s["top"]
+            if num not in first_top or top < first_top[num]:
+                first_top[num] = top
+        above = sorted(num for num, top in first_top.items() if top < h)
+        below = sorted(num for num, top in first_top.items() if top >= h)
+        pair = next(((m, n) for m in below for n in above if m < n), None)
+        if pair is not None:
+            m, n = pair
+            issues.append(f"第{m}步在首屏外，第{n}步已在首屏内（视口 {w}x{h}）")
+    return issues
+
+
 def html(path, action, medium=None, assets=None, viewports=None, query="", grid=None, picks=()):
     from playwright.sync_api import Error, sync_playwright
     check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
@@ -1762,6 +1936,7 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
     )
     uri = path.resolve().as_uri() + ("?" + query if query else "")
     fits = []
+    step_viewports = []
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
@@ -1803,6 +1978,10 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
                         fits.append(page.evaluate(VIEWPORT_FIT))
                     if index == 0:
                         data = _primary_html_scan(page, action, medium, assets, styles, grid=grid, picks=picks)
+                        if action == "diagnose":
+                            step_viewports.append({"w": width, "h": height, "steps": data.get("steps", [])})
+                    elif action == "diagnose":
+                        step_viewports.append({"w": width, "h": height, "steps": page.evaluate(STEP_ORDER_SCAN)})
                 finally:
                     try:
                         context.close()
@@ -1814,6 +1993,8 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
             browser.close()
     if check_fit:
         data["viewport_fit"] = {"passed": all(v["passed"] for v in fits), "viewports": fits}
+    if action == "diagnose":
+        data["step_order"] = _step_order_issues(step_viewports)
     return data
 
 def document_ir(lines, headings, bullets):
@@ -1979,7 +2160,36 @@ def coverage(visible, facts, notes="", regions=None):
             pattern += r"(?!\d|[.,]\d)"
         return re.search(pattern, text) is not None
 
+    def near_miss_snippets(fact, text):
+        sources = []
+        if "value" in fact:
+            sources.append(str(fact["value"]))
+        elif "text" in fact:
+            sources.append(str(fact["text"]))
+        else:
+            for pair in [*fact.get("fact_tuples", []), *([fact["must_include"]] if "must_include" in fact else [])]:
+                for term in pair:
+                    if isinstance(term, (str, int, float)) and not (
+                            isinstance(term, str) and (term.startswith("re:") or len(term) > 2 and term.startswith("/") and term.endswith("/"))):
+                        sources.append(str(term))
+        core = None
+        for src in sources:
+            m = re.search(r"\d(?:[\d.,]*\d)?", src)
+            if m:
+                core = m.group(0)
+                break
+        if not core:
+            return []
+        snippets = []
+        for m in re.finditer(r"(?<![\d.])" + re.escape(core) + r"(?!\d|\.\d)", text):
+            start, end = max(0, m.start() - 12), min(len(text), m.end() + 12)
+            snippets.append(text[start:end].replace("\n", " "))
+            if len(snippets) >= 2:
+                break
+        return snippets
+
     missing = []
+    near_misses = {}
     for fact in facts:
         in_notes = fact.get("scope") == "notes"
         text = notes if in_notes else visible
@@ -1995,7 +2205,14 @@ def coverage(visible, facts, notes="", regions=None):
             found = found and matches(fact["value"] if "value" in fact else fact["text"], text)
         if not found:
             missing.append(fact["id"])
-    return dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0, required=len(facts), missing=missing)
+            snippets = near_miss_snippets(fact, text)
+            if snippets:
+                near_misses[fact["id"]] = snippets
+    result = dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0,
+                  required=len(facts), missing=missing)
+    if near_misses:
+        result["near_misses"] = near_misses
+    return result
 
 def inspection_target(path, query=""):
     """Prefer a literal filename. Preserve the query's order, escaping and repeated keys."""
@@ -2060,7 +2277,10 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         errors = [issue for i,r in enumerate(d["runs"]) if i not in image_runs and
                   (issue := contrast_issue(r["text"], r["fg"], r["bg"], r["size"]))]
         geometry = {k:d[k] for k in ("scrollWidth","innerWidth","negative_margins","overlaps","occlusions")}
-        geometry["passed"] = d["scrollWidth"]<=d["innerWidth"] and not (d["overlaps"] or d["negative_margins"] or d["occlusions"])
+        post_overlaps = d.get("post_interaction_overlaps", [])
+        if post_overlaps:
+            geometry["overlaps"] = [*geometry["overlaps"], *post_overlaps]
+        geometry["passed"] = d["scrollWidth"]<=d["innerWidth"] and not (geometry["overlaps"] or d["negative_margins"] or d["occlusions"])
         if medium in STATIC_MEDIA:
             live = dict(passed=True, applicable=False, reason=f"Controls are not operated in {medium} media")
         else:
@@ -2156,6 +2376,11 @@ def boundary_findings(checks, axes):
             fix = "Widen the ink/ground lightness gap (about 50 tone units for 4.5:1); never lower the floor."
         elif key == "fact_coverage":
             measured = f"coverage {c['coverage']:.0%}; missing {', '.join(map(str, c['missing']))}"
+            near = c.get("near_misses") or {}
+            if near:
+                parts = [f"{fid}「{snips[0]}」" for fid, snips in list(near.items())[:3] if snips]
+                if parts:
+                    measured += f"；近似命中：{'；'.join(parts)}——检查限定符（< > ≥ ≤ 约 ~）或单位是否与事实一致"
             why = "A required fact is missing from its delivery scope."
             fix = "Restore each fact on the visible surface or in its explicitly required speaker notes."
         elif key == "geometry_integrity":

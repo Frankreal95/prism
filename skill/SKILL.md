@@ -84,7 +84,7 @@ prism.py compare a.html b.html c.html # Track X 两两比对
 - **双媒介原生**。PPT 原生文本、表格、图表，逐 run 声明 Latin 与 East Asian 字体，讲稿进备注。HTML 证据用语义元素，控件有真实输入输出。
 - **Track 3 Keynote**。发布会 PPT 生成无字底图，`assets` 记 `role="stage"`。留白，禁伪 UI。叠原生 `a:gradFill` Scrim、可编辑标题和矢量引线（`ppt-keynote-hero-stage` / `ppt-keynote-spec-anchor`）。
 - **层次先于套娃框**。鼓励大色块英雄区、明暗对比带与专题技术图解，仅避免无意义多层卡套卡。定制 `::selection`、`scrollbar-color`、`tabular-nums`。
-- HTML 色绑 `--p-ground/surface/ink/muted/line/focal/c*`，正负色另设。`--p-action`（`-ink/-hover/-active`、`--p-focus-ring`、`--p-disabled-*`）仅给可点击控件。升层用 `--p-shadow-*`，打印无阴影。状态签禁数字上标，灰度可读。
+- HTML色绑`--p-ground/surface/ink/muted/line/focal/c*`(大面`-vivid/-vivid-ink`,图形`-graphic`),正负色另设。`--p-action`(`-ink/-hover/-active`,`--p-focus-ring`,`--p-disabled-*`)仅点击控件。升层`--p-shadow-*`,打印无阴影。状态签禁数字上标,灰度可读。
 - `Read`/`Operate` 正文答结论→机制→证据→影响→边界与未知，术语首现附白话释义。
 - 正文块禁 `min-height:100vh/900px`，`<figure>` 用 `break-inside:avoid`，首屏标题与正文禁从 `opacity<1` 渐入。
 - 标题/正文/数据各列主字体 → 三平台 CJK → 通用族。动画仅用 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 `cards/motion.css`。
@@ -103,7 +103,7 @@ prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
 
 **AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距大写眉标｜`R-template-punct` 中点串/尾箭头/装饰圆点｜`R-accent-word` 标题单词换色/斜体｜`R-nonseq-num` 非步骤 01/02/03｜`R-nested-card` 卡套卡、同款卡 ≥6 或圆角 >3 档｜`R-crowded-head` 标题贴上块｜`R-mono-costume` 非代码用等宽｜`R-claude-default` 无品牌落入暖纸+衬线+陶土｜`R-sibling-clone` 与账本近 3 条色骨皆同。
 
-**诊断**：major 含 `D-motion`、`D-cjk-fonts`、`D-font-fallback`、`D-placeholder-box`（豁免虚线槽与 `aria-hidden`）。minor 含 `D-scroll-clip`、`D-chrome-chroma`、`D-copy-hygiene`、`D-transition-all`、`D-overlay-overscroll`。`palette_k` 放宽 `D-hue-noise` 至 `max(3,k+2)`。
+**诊断**：major:`D-motion`,`D-cjk-fonts`,`D-font-fallback`,`D-placeholder-box`(豁免虚线槽/`aria-hidden`),`D-step-order`;minor:`D-scroll-clip`,`D-chrome-chroma`,`D-copy-hygiene`,`D-transition-all`,`D-overlay-overscroll`。`palette_k`放宽`D-hue-noise`至`max(3,k+2)`。
 
 - `--waive ID:理由` 可重复。`R-*` 理由 ≥24 字符、含实词、不复用。`B-*` 禁豁免。
 - 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"`；支持 `value`/`text`/`must_include`（同区，可含 `{"regex":"…"}`）。static/print/projector/social 的控件记不适用。
