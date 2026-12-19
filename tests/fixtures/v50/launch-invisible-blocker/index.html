@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Invisible Blocker Fixture</title>
+<link rel="stylesheet" href="../../../../skill/cards/motion.css">
+<style>
+  :root { --p-ground: #121316; }
+  html, body { margin: 0; padding: 0; background: #121316; color: #F2EFE9; font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  #journey { --story-travel: 220svh; }
+  #stage { background: #121316; }
+  [data-act] { display: flex; align-items: center; justify-content: center; flex-direction: column; padding: 48px; }
+  /* Deliberate bug: inactive act uses only opacity:0 while staying pointer-events:auto on top */
+  [data-enhanced] [data-act="intro"] { z-index: 1; }
+  [data-enhanced] [data-act="overlay_bug"] {
+    z-index: 10; pointer-events: auto !important; visibility: visible !important;
+  }
+  #primary-cta {
+    background: #C07B4A; color: #121316; border: 0; padding: 16px 32px;
+    font-size: 16px; font-weight: 600; border-radius: 4px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<main id="journey" data-prism-story>
+  <div id="stage" data-prism-stage>
+    <section data-act="intro" data-active>
+      <h1>隐形拦截测试</h1>
+      <p>第二幕透明但未禁用 pointer-events，覆盖了本按钮。</p>
+      <button id="primary-cta" type="button" onclick="this.dataset.clicked='1'">探索细节</button>
+    </section>
+    <section data-act="overlay_bug" data-inactive style="opacity:0">
+      <h2>隐形遮罩幕</h2>
+      <p>在第一幕时透明覆盖于顶层。</p>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('journey');
+  const pin = document.getElementById('stage');
+  const acts = [...root.querySelectorAll('[data-act]')];
+  const media = matchMedia('(prefers-reduced-motion: no-preference)');
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  function update() {
+    if (!media.matches) return;
+    root.setAttribute('data-enhanced', '');
+    const box = root.getBoundingClientRect();
+    const span = box.height - pin.offsetHeight;
+    const p = span > 1 ? clamp01(-box.top / span) : 0;
+    root.style.setProperty('--p', p.toFixed(6));
+    const idx = p <= 0.5 ? 0 : 1;
+    acts.forEach((act, i) => {
+      const active = i === idx;
+      act.toggleAttribute('data-active', active);
+      act.toggleAttribute('data-inactive', !active);
+      act.style.opacity = active ? '1' : '0';
+      // Deliberately omit inert / aria-hidden / visibility:hidden on overlay_bug
+    });
+  }
+  addEventListener('scroll', update, { passive: true });
+  update();
+})();
+</script>
+</body>
+</html>

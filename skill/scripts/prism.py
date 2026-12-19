@@ -118,6 +118,23 @@ PACK_RULES = {
                     "A visible rectangular seam separates the rendered image edge from the page ground.",
                     "Remove unintended CSS filters/compression mismatches or align the container background with pack_spec.ground."),
 }
+LAUNCH_RULES = {
+    "D-stage-unsettled": ("stage_unsettled", "major", "motion-discipline",
+                          "A scroll stage state failed to settle within 1.5s, leaving probe evidence incomplete.",
+                          "Ensure scroll-stage.js snaps to target when |q - p| < 0.0001 and avoid layout thrashing during scroll."),
+    "D-stage-polarity": ("stage_polarity", "major", "visual-continuity",
+                         "Adjacent acts flip between dark and light backgrounds while forbidden_polarity_flips is true.",
+                         "Keep stage backgrounds within one polarity band or set forbidden_polarity_flips=false if intentional."),
+    "D-sticky-travel": ("sticky_travel", "major", "layout-integrity",
+                        "The sticky stage pin drifts off top:0 during scroll or has no positive travel distance.",
+                        "Remove overflow:hidden/auto/scroll from sticky ancestors or give the story root positive scroll travel."),
+    "D-subject-occlusion": ("subject_occlusion", "minor", "composition",
+                            "Required text leaves the declared safe_rect and overlaps >=25% of the declared subject_box.",
+                            "Reposition text back into safe_rect or adjust the image object-position/layout for this viewport."),
+    "D-inactive-hit": ("inactive_hit", "minor", "interaction-safety",
+                       "An inactive act retains focusable or partially overlapping controls without full inert isolation.",
+                       "Add pointer-events:none, inert, and aria-hidden='true' to inactive acts when switching active state."),
+}
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
     "R-template-punct": ("Repeated decorative punctuation distracts from navigation.", "Keep separators and symbols that distinguish meaningful actions."),
@@ -619,6 +636,10 @@ def explain(rule_id):
                     confidence="measured", severity=severity, waivable=True)
     if rule_id in PACK_RULES:
         metric, severity, mechanism, harm, fix = PACK_RULES[rule_id]
+        return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, mechanism=mechanism,
+                    confidence="measured", severity=severity, waivable=True)
+    if rule_id in LAUNCH_RULES:
+        metric, severity, mechanism, harm, fix = LAUNCH_RULES[rule_id]
         return dict(kind="diagnostic", id=rule_id, metric=metric, harm=harm, fix=fix, mechanism=mechanism,
                     confidence="measured", severity=severity, waivable=True)
     if rule_id == "hard:assets":
@@ -1988,7 +2009,8 @@ def _step_order_issues(viewport_steps):
     return issues
 
 
-def html(path, action, medium=None, assets=None, viewports=None, query="", grid=None, picks=()):
+def html(path, action, medium=None, assets=None, viewports=None, query="", grid=None, picks=(),
+         storyboard_data=None, scroll_scan=None, pack_ground=None):
     from playwright.sync_api import Error, sync_playwright
     check_fit = action in ("verify", "diagnose") and (medium != "print" or viewports is not None)
     sizes = viewports or (
@@ -1999,6 +2021,12 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
     uri = path.resolve().as_uri() + ("?" + query if query else "")
     fits = []
     step_viewports = []
+    stage_probe_result = None
+    fallback_probe_result = None
+    run_stage_probe = action == "diagnose" and (
+        (storyboard_data is not None and storyboard_data.get("driver") != "static")
+        or scroll_scan is not None
+    )
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
@@ -2051,12 +2079,65 @@ def html(path, action, medium=None, assets=None, viewports=None, query="", grid=
                         if not single or "has been closed" not in str(exc):
                             raise
                         print("prism: single-process Chromium exited during context teardown.", file=sys.stderr)
+
+            # Multi-state stage probe runs ONLY when storyboard / --scroll-scan is requested,
+            # or as a conservative asset-only fallback when initial B-assets missed a stage-bound node.
+            if action == "diagnose" and sizes:
+                vw, vh = sizes[0]
+                needs_fallback = False
+                if not run_stage_probe and assets is not None:
+                    unmatched_ids = [
+                        i["id"] for i in (data.get("assets", {}).get("issues") or [])
+                        if i.get("issue") == "asset_not_found"
+                    ]
+                    if unmatched_ids:
+                        fb_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+                                                     reduced_motion="no-preference")
+                        try:
+                            fb_page = fb_ctx.new_page()
+                            fb_page.goto(uri, wait_until="load")
+                            fb_page.evaluate("document.fonts.ready")
+                            probe_mod = load_lib("stage_probe")
+                            if probe_mod.has_stage_bound_assets(fb_page, unmatched_ids, assets):
+                                needs_fallback = True
+                                fallback_probe_result = probe_mod.probe_stage(
+                                    fb_page, (vw, vh), storyboard=None, assets=assets, scroll_scan=None,
+                                )
+                        finally:
+                            fb_ctx.close()
+                if run_stage_probe:
+                    sp_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+                                                 reduced_motion="no-preference")
+                    try:
+                        sp_page = sp_ctx.new_page()
+                        sp_page.goto(uri, wait_until="load")
+                        sp_page.evaluate("document.fonts.ready")
+                        probe_mod = load_lib("stage_probe")
+                        with tempfile.TemporaryDirectory(prefix="prism-stage-probe-") as shot_tmp:
+                            stage_probe_result = probe_mod.probe_stage(
+                                sp_page, (vw, vh), storyboard=storyboard_data, assets=assets,
+                                scroll_scan=scroll_scan, screenshot_dir=shot_tmp,
+                            )
+                            # Pre-evaluate rendered seams while screenshot files exist
+                            if assets is not None:
+                                ground_hint = pack_ground or (storyboard_data or {}).get("stage", {}).get("ground")
+                                if ground_hint:
+                                    lc_mod = load_lib("launch_checks")
+                                    data["_precomputed_seams"] = lc_mod.check_rendered_seams_from_snapshots(
+                                        stage_probe_result, assets, ground_hint,
+                                    )
+                    finally:
+                        sp_ctx.close()
         finally:
             browser.close()
     if check_fit:
         data["viewport_fit"] = {"passed": all(v["passed"] for v in fits), "viewports": fits}
     if action == "diagnose":
         data["step_order"] = _step_order_issues(step_viewports)
+        if stage_probe_result is not None:
+            data["_stage_probe_result"] = stage_probe_result
+        if fallback_probe_result is not None:
+            data["_fallback_probe_result"] = fallback_probe_result
     return data
 
 def document_ir(lines, headings, bullets):
@@ -2293,7 +2374,7 @@ def verify(path, facts=None, brand=None, medium=None, viewports=None, query=""):
     return _verify(path, facts, brand, medium=medium, viewports=viewports, query=query)[0]
 
 def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=False, assets=None, viewports=None,
-            query=""):
+            query="", storyboard_data=None, scroll_scan=None, pack_ground=None):
     """Return the verify report plus the raw scan and untruncated color shares (for diagnose)."""
     path = Path(path)
     required = fact_list(json.loads(Path(facts).read_text(encoding="utf-8-sig"))) if facts is not None else []
@@ -2332,7 +2413,8 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
         live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
     elif path.suffix.lower() == ".html" or path.name.lower().partition("?")[0].endswith(".html"):
-        d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports, query)
+        d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports, query,
+                 storyboard_data=storyboard_data, scroll_scan=scroll_scan, pack_ground=pack_ground)
         fact_text = text = "\n".join(d["lines"])
         sizes = [r["size"] for r in d["runs"]]
         image_runs = d.get("image_runs", ())
@@ -2477,9 +2559,18 @@ def boundary_findings(checks, axes):
             why = "The reader cannot attribute the image, distinguish an illustration, or read its overlaid text."
             fix = "Bind each photo and its visible credit, label generated illustrations, and raise image-overlay contrast to 4.5:1."
         else:
-            measured = f"dead_controls={c.get('dead_controls', 0)}, full_slide_rasters={c.get('full_slide_rasters', 0)}"
-            why = "A control that changes nothing, or a slide that is one picture, breaks trust and editability."
-            fix = "Wire every control to a visible state change or remove it; rebuild raster slides as native objects."
+            blockers = c.get("inactive_act_blockers") or []
+            if blockers:
+                measured = "inactive_act_intercepts: " + ", ".join(
+                    f"{b['selector']} (act={b.get('act')}, blocked={b.get('blocked_points')}, by={b.get('blocker_acts')})"
+                    for b in blockers
+                )
+                why = "An inactive act intercepts pointer clicks or blocks a required control."
+                fix = "Add pointer-events:none, inert, and aria-hidden='true' to inactive acts."
+            else:
+                measured = f"dead_controls={c.get('dead_controls', 0)}, full_slide_rasters={c.get('full_slide_rasters', 0)}"
+                why = "A control that changes nothing, or a slide that is one picture, breaks trust and editability."
+                fix = "Wire every control to a visible state change or remove it; rebuild raster slides as native objects."
         out.append(dict(id=fid, tier="boundary", severity="boundary", mechanism="hard-boundary", measured=measured,
                         why_it_hurts_scenario=why, causal_fix=fix, waivable=False, confidence="measured"))
     return out
@@ -2574,12 +2665,13 @@ def _resolve_storyboard_path(storyboard, brief, brief_dir=None):
 
 
 def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None,
-             query="", locale_currency=None, storyboard=None, story_lock=None, brief_dir=None):
+             query="", locale_currency=None, storyboard=None, story_lock=None, brief_dir=None, scroll_scan=None):
     """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
     sb_path = _resolve_storyboard_path(storyboard, brief, brief_dir=brief_dir)
     if story_lock is not None and sb_path is None:
         raise ValueError("--story-lock requires --storyboard or brief.experience.storyboard")
     story_summary = None
+    sb_data = None
     if sb_path is not None:
         sb_mod = load_lib("storyboard")
         sb_check = sb_mod.check_storyboard(sb_path, assets_path=assets)
@@ -2601,8 +2693,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                 },
             }
         contract_status = "unlocked"
+        sb_data = json.loads(sb_path.read_text(encoding="utf-8-sig"))
         if story_lock is not None:
-            sb_data = json.loads(sb_path.read_text(encoding="utf-8-sig"))
             lock_data = json.loads(Path(story_lock).read_text(encoding="utf-8-sig"))
             assets_bundle = sb_mod.read_assets_bundle(assets) if assets is not None else None
             lock_result = sb_mod.verify_lock(sb_data, lock_data, assets_data=assets_bundle)
@@ -2632,7 +2724,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             "act_ids": sb_check["act_ids"],
             "advisories": sb_check["advisories"],
         }
-    known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys() | PACK_RULES.keys()
+    known = ({d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys()
+             | PACK_RULES.keys() | LAUNCH_RULES.keys())
     waived, reflex_reasons = [], {}
     for item in waive:
         fid, sep, reason = item.partition(":")
@@ -2672,7 +2765,9 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                 "drift": pack_result["drift"],
             }
     report, raw, shares = _verify(path, facts, brand, medium=axes.get("medium"), brief=brief, diagnosing=True,
-                                  assets=manifest, viewports=viewports, query=query)
+                                  assets=manifest, viewports=viewports, query=query,
+                                  storyboard_data=sb_data, scroll_scan=scroll_scan,
+                                  pack_ground=asset_pack_summary["ground"] if asset_pack_summary else None)
     if "primaryTitles" in raw:
         raw["copy_hygiene"] = copy_hygiene(raw["runs"], raw["primaryTitles"], mapping)
         if axes.get("medium") != "print":
@@ -2717,11 +2812,61 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                              causal_fix=fix, waivable=True, confidence="heuristic"))
     if asset_pack_findings:
         hits.extend(asset_pack_findings)
+
+    checks = report["boundary_checks"]
+    info_findings = []
+    # Conservative asset-only fallback probe for non-storyboard pages with stage-bound late assets.
+    if "_fallback_probe_result" in raw and manifest is not None:
+        lc_mod = load_lib("launch_checks")
+        fb_assets = lc_mod.check_assets_multistate(raw["_fallback_probe_result"], manifest, storyboard=None)
+        checks["assets"] = fb_assets
+    # Full multi-state evaluation when storyboard or --scroll-scan ran.
+    if "_stage_probe_result" in raw:
+        lc_mod = load_lib("launch_checks")
+        pack_ground = asset_pack_summary["ground"] if asset_pack_summary else (sb_data or {}).get("stage", {}).get("ground")
+        launch_eval = lc_mod.evaluate_stage_probe(
+            raw["_stage_probe_result"],
+            storyboard=sb_data,
+            assets=manifest,
+            pack_ground=None,  # rendered seams precomputed while screenshots existed
+        )
+        if raw.get("_precomputed_seams"):
+            launch_eval["findings"].extend(raw["_precomputed_seams"])
+        elif pack_ground and raw["_stage_probe_result"].snapshots:
+            # No screenshots left on disk if not precomputed; skip gracefully.
+            pass
+        if launch_eval["assets_check"] is not None:
+            checks["assets"] = launch_eval["assets_check"]
+        if launch_eval["hidden_check"] is not None:
+            checks["hidden_at_rest"] = launch_eval["hidden_check"]
+        if launch_eval["hard_liveness_blockers"]:
+            live = checks.setdefault("editability_or_liveness", {"passed": True})
+            live["passed"] = False
+            live["inactive_act_blockers"] = launch_eval["hard_liveness_blockers"]
+        ambient = launch_eval["ambient"]
+        if ambient["all_gradients_ambient"]:
+            hits = [h for h in hits if h["id"] != "D-gradient-chrome"]
+            info_findings.extend(ambient["info_findings"])
+        elif ambient["blocked_findings"]:
+            hits = [h for h in hits if h["id"] != "D-gradient-chrome"]
+            hits.extend(ambient["blocked_findings"])
+        elif ambient["info_findings"]:
+            info_findings.extend(ambient["info_findings"])
+        other_launch = [f for f in launch_eval["findings"] if f["id"] != "D-gradient-chrome"]
+        hits.extend(other_launch)
+        stats = launch_eval["story_stats"]
+        if story_summary is None:
+            story_summary = {"mode": "scroll_scan", **stats}
+        else:
+            story_summary.update(stats)
+
     hits.sort(key=lambda f: f["severity"] != "major")
     waived_ids = {w["id"] for w in waived}
-    checks = report["boundary_checks"]
-    findings = boundary_findings(checks, axes) + [f for f in hits if f["id"] not in waived_ids]
-    result = {"all_passed": report["all_passed"], "axes": axes, "boundary_checks": checks,
+    all_passed = all(c["passed"] for c in checks.values())
+    findings = (boundary_findings(checks, axes)
+                + [f for f in hits if f["id"] not in waived_ids]
+                + [f for f in info_findings if f["id"] not in waived_ids])
+    result = {"all_passed": all_passed, "axes": axes, "boundary_checks": checks,
               "findings": findings, "waived": waived, "omitted": []}
     if path.suffix.lower() == ".pptx":
         result["baseline_triage"] = compute_baseline_triage(raw)
@@ -2901,6 +3046,10 @@ def main(argv=None):
     review.add_argument("--medium", choices=AXES["medium"], help="delivery medium for rendering")
     review.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
                         help="HTML viewport size(s) for rendering")
+    review.add_argument("--storyboard", type=Path, metavar="FILE",
+                        help="Optional storyboard contract to capture per-act stage shots and story-contact-sheet.png")
+    review.add_argument("--assets", type=Path, metavar="FILE",
+                        help="Optional assets.json manifest for stage exposure facts during inspect --storyboard")
     sb_parser = subs.add_parser("storyboard", help="Validate and lock a pre-build storyboard contract")
     sb_subs = sb_parser.add_subparsers(dest="storyboard_action", required=True)
     sb_check = sb_subs.add_parser("check", help="Check a storyboard JSON contract and optionally write a workflow lock")
@@ -2953,6 +3102,8 @@ def main(argv=None):
             sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
             sub.add_argument("--storyboard", type=Path, metavar="FILE", help="Optional storyboard contract to validate before diagnosing")
             sub.add_argument("--story-lock", type=Path, metavar="FILE", help="Optional workflow lock file to check against the storyboard")
+            sub.add_argument("--scroll-scan", metavar="PCT[,PCT...]",
+                             help="Comma-separated scroll depth percentages (e.g. 0,25,50,75,95) for multi-state probing")
         if name in ("verify", "lookup", "diagnose"):
             sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium")
     args = parser.parse_args(argv)
@@ -2988,14 +3139,15 @@ def main(argv=None):
         elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
-                if args.brief or args.out_dir:
-                    parser.error("--brief and --out-dir apply only when rendering an artifact")
+                if args.brief or args.out_dir or args.storyboard or args.assets:
+                    parser.error("--brief, --out-dir, --storyboard and --assets apply only when rendering an artifact")
                 result = prism_review.assess(args.scores)
             else:
                 result = prism_review.prepare(
                     args.path, read_brief(args.brief) if args.brief else None,
                     args.out_dir or args.path.parent / "inspect_out", launch_chromium,
                     viewports=args.viewports, medium=args.medium,
+                    storyboard=args.storyboard, assets=args.assets,
                 )
         elif args.action == "lookup" and args.explain:
             result = explain(args.explain)
@@ -3012,7 +3164,8 @@ def main(argv=None):
             brief_dir = args.brief.resolve().parent if args.brief else None
             result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
                               query=args.query, locale_currency=args.locale_currency,
-                              storyboard=args.storyboard, story_lock=args.story_lock, brief_dir=brief_dir)
+                              storyboard=args.storyboard, story_lock=args.story_lock, brief_dir=brief_dir,
+                              scroll_scan=args.scroll_scan)
         elif args.action == "verify":
             result = verify(args.path, args.facts, args.brand, args.medium, args.viewports, query=args.query)
         elif args.action == "extract-ir":

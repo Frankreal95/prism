@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "profile": "launch",
+  "driver": "native-scroll",
+  "stage": {
+    "root": "#journey",
+    "pin": "#stage",
+    "ground": "#121316",
+    "polarity": "dark",
+    "forbidden_polarity_flips": true
+  },
+  "acts": [
+    {"id": "dark_open", "end": 0.35, "hero": "chassis", "intent": "暗场开场", "enter": "present"},
+    {"id": "bright_flip", "end": 0.70, "hero": "spec", "intent": "意外切至亮场", "enter": "separate"},
+    {"id": "dark_end", "end": 1.0, "hero": "brand", "intent": "切回暗场收束", "enter": "converge"}
+  ],
+  "continuity": ["锁定暗场极性"],
+  "reduced_motion": "static-summary"
+}

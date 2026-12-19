@@ -90,7 +90,7 @@ def _vera_assets():
         "assets": [
             {"id": "s1-hero", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-hero.webp"},
             {"id": "s1-exploded", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-exploded.webp"},
-            {"id": "s1-pair", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-pair.webp"},
+            {"id": "s1-pair", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-pair.webp", "layers": ["left-earcup", "right-earcup"]},
         ],
     }
 

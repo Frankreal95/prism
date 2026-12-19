@@ -25,3 +25,45 @@ dialog, [role="dialog"], .drawer, .p-overlay { overscroll-behavior: contain; }
 @media print {
   [data-enter], [data-draw] { animation: none !important; transform: none; opacity: 1; stroke-dashoffset: 0; }
 }
+[data-prism-story] {
+  --p: 0;
+  --story-travel: 420svh;
+  background: var(--p-ground);
+}
+[data-act] { position: relative; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  [data-prism-story][data-enhanced] {
+    height: calc(100svh + var(--story-travel));
+  }
+  [data-enhanced] > [data-prism-stage] {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    overflow: clip;
+    isolation: isolate;
+    perspective: 1200px;
+  }
+  [data-enhanced] [data-act] {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  [data-enhanced] [data-act][data-active] { pointer-events: auto; }
+  [data-enhanced] [data-act][data-inactive] { opacity: 0; visibility: hidden; }
+  [data-enhanced] [data-motion-layer] {
+    transform-origin: 50% 50%;
+    backface-visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce), print {
+  [data-prism-story], [data-prism-stage], [data-act] {
+    position: static !important;
+    height: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    animation: none !important;
+    transition: none !important;
+    pointer-events: auto !important;
+  }
+}

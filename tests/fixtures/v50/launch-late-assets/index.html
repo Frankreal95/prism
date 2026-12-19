@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Late Assets Fixture</title>
+<link rel="stylesheet" href="../../../../skill/cards/motion.css">
+<style>
+  :root { --p-ground: #121316; --p-ink: #F2EFE9; }
+  html, body { margin: 0; padding: 0; background: #121316; color: #F2EFE9; font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  #journey { --story-travel: 300svh; }
+  #stage { background: #121316; }
+  [data-act] { display: flex; align-items: center; justify-content: space-around; padding: 48px; }
+  [data-act] img { width: 480px; height: auto; display: block; }
+  [data-act] h1, [data-act] h2 { color: #F2EFE9; }
+  [data-act] p { color: #C2BCB2; }
+</style>
+</head>
+<body>
+<main id="journey" data-prism-story>
+  <div id="stage" data-prism-stage>
+    <section data-act="opening" data-active>
+      <div><h1>VERA S1</h1><p>首屏仅 hero 可见（示意）。</p></div>
+      <img data-asset="s1-hero" src="assets/s1-hero.png" alt="hero 示意">
+    </section>
+    <section data-act="explode" data-inactive inert aria-hidden="true">
+      <div><h2>拆解</h2><p>第二幕展示 exploded（示意）。</p></div>
+      <img data-asset="s1-exploded" src="assets/s1-exploded.png" alt="exploded 示意">
+    </section>
+    <section data-act="inject_tech" data-inactive inert aria-hidden="true">
+      <div><h2>降噪路径</h2><p>第三幕沿用 exploded（示意）。</p></div>
+      <img data-asset="s1-exploded" src="assets/s1-exploded.png" alt="exploded tech 示意">
+    </section>
+    <section data-act="reassemble" data-inactive inert aria-hidden="true">
+      <div><h2>合体</h2><p>第四幕回归 hero（示意）。</p></div>
+      <img data-asset="s1-hero" src="assets/s1-hero.png" alt="reassemble 示意">
+    </section>
+    <section data-act="climax" data-inactive inert aria-hidden="true">
+      <div><h2>终章</h2><p>第五幕出现 pair（示意）。</p></div>
+      <img data-asset="s1-pair" src="assets/s1-pair.png" alt="pair 示意">
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('journey');
+  const pin = document.getElementById('stage');
+  const acts = [...root.querySelectorAll('[data-act]')];
+  const bounds = [0.18, 0.38, 0.60, 0.80, 1.0];
+  const media = matchMedia('(prefers-reduced-motion: no-preference)');
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  function update() {
+    if (!media.matches) { root.removeAttribute('data-enhanced'); root.style.removeProperty('--p'); return; }
+    root.setAttribute('data-enhanced', '');
+    const box = root.getBoundingClientRect();
+    const span = box.height - pin.offsetHeight;
+    const p = span > 1 ? clamp01(-box.top / span) : 0;
+    root.style.setProperty('--p', p.toFixed(6));
+    let idx = bounds.findIndex(end => p <= end);
+    if (idx < 0) idx = acts.length - 1;
+    acts.forEach((act, i) => {
+      const active = i === idx;
+      act.toggleAttribute('data-active', active);
+      act.toggleAttribute('data-inactive', !active);
+      act.inert = !active;
+      act.setAttribute('aria-hidden', active ? 'false' : 'true');
+      act.style.opacity = active ? '1' : '0';
+      act.style.visibility = active ? 'visible' : 'hidden';
+    });
+  }
+  addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
+  media.addEventListener('change', update);
+  update();
+})();
+</script>
+</body>
+</html>

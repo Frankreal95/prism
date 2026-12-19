@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "profile": "launch",
+  "driver": "native-scroll",
+  "stage": {
+    "root": "#journey",
+    "pin": "#stage",
+    "ground": "#121316",
+    "polarity": "dark",
+    "forbidden_polarity_flips": true
+  },
+  "acts": [
+    {
+      "id": "opening",
+      "end": 0.18,
+      "hero": "headphones",
+      "intent": "三秒识别产品轮廓与金属材质",
+      "enter": "present",
+      "assets": ["s1-hero"]
+    },
+    {
+      "id": "explode",
+      "end": 0.38,
+      "hero": "driver-assembly",
+      "intent": "拆开结构，建立内部层次",
+      "enter": "separate",
+      "assets": ["s1-exploded"]
+    },
+    {
+      "id": "inject_tech",
+      "end": 0.60,
+      "hero": "acoustic-path",
+      "intent": "沿结构解释降噪机制",
+      "enter": "trace",
+      "assets": ["s1-exploded"]
+    },
+    {
+      "id": "reassemble",
+      "end": 0.80,
+      "hero": "headphones",
+      "intent": "让技术细节回归完整产品",
+      "enter": "converge",
+      "assets": ["s1-hero"]
+    },
+    {
+      "id": "climax",
+      "end": 1.0,
+      "hero": "product-pair",
+      "intent": "以品牌字标与双耳轮廓形成最终记忆点",
+      "enter": "rotate-split",
+      "assets": ["s1-pair"]
+    }
+  ],
+  "continuity": [
+    "保持暖钛与焦铜材质",
+    "主光始终来自左上方",
+    "产品结构变化沿同一视觉轴展开"
+  ],
+  "reduced_motion": "static-summary"
+}

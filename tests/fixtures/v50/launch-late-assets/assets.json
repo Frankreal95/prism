@@ -1,0 +1,13 @@
+{
+  "pack_spec": {
+    "schema_version": 1,
+    "id": "vera-late-assets",
+    "ground": "#121316",
+    "edge_mode": "solid"
+  },
+  "assets": [
+    {"id": "s1-hero", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-hero.png"},
+    {"id": "s1-exploded", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-exploded.png"},
+    {"id": "s1-pair", "kind": "generated", "role": "stage", "caption": "示意", "src": "assets/s1-pair.png"}
+  ]
+}

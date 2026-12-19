@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VERA S1 · Dark Launch</title>
+<link rel="stylesheet" href="../../../../skill/cards/motion.css">
+<style>
+  :root {
+    --p-ground: #121316;
+    --p-ink: #F2EFE9;
+    --p-muted: #C2BCB2;
+    --p-accent: #C07B4A;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--p-ground); color: var(--p-ink);
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; }
+  #journey { --story-travel: 320svh; background: var(--p-ground); }
+  #stage { background: var(--p-ground); }
+  .ambient-glow {
+    position: absolute; inset: 0; pointer-events: none; z-index: 1; mix-blend-mode: lighten;
+    background-image: radial-gradient(ellipse at 65% 45%, rgb(255 218 180 / 0.065), transparent 68%);
+  }
+  [data-act] {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 48px 72px; background: transparent;
+  }
+  [data-act] .copy { max-width: 420px; position: relative; z-index: 4; }
+  [data-act] h1, [data-act] h2 { margin: 0 0 12px; color: var(--p-ink); line-height: 1.15; }
+  [data-act] h1 { font-size: 56px; }
+  [data-act] h2 { font-size: 38px; }
+  [data-act] p { margin: 0 0 18px; color: var(--p-muted); font-size: 18px; line-height: 1.6; }
+  [data-act] img { width: 520px; height: auto; display: block; object-fit: contain; position: relative; z-index: 0; }
+  [data-act] button {
+    background: var(--p-accent); color: #121316; border: 0; padding: 10px 20px;
+    font-family: inherit; font-size: 15px; font-weight: 600; border-radius: 4px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<main id="journey" data-prism-story>
+  <div id="stage" data-prism-stage>
+    <div class="ambient-glow" data-prism-light="ambient" aria-hidden="true"></div>
+
+    <section data-act="opening" data-active>
+      <div class="copy">
+        <h1>VERA S1</h1>
+        <p>暖钛腔体与焦铜转轴的声学雕塑（示意）。</p>
+        <button id="cta-open" type="button" onclick="this.dataset.clicked='1'">了解结构</button>
+      </div>
+      <img data-asset="s1-hero" src="assets/s1-hero.png" alt="VERA S1 耳机外观示意">
+    </section>
+
+    <section data-act="explode" data-inactive inert aria-hidden="true">
+      <img data-asset="s1-exploded" src="assets/s1-exploded.png" alt="VERA S1 拆解结构示意">
+      <div class="copy">
+        <h2>分层拆解</h2>
+        <p>独立动圈单元、声学阻尼片与铝合金导轨沿单轴展开（示意）。</p>
+      </div>
+    </section>
+
+    <section data-act="inject_tech" data-inactive inert aria-hidden="true">
+      <img data-asset="s1-exploded" src="assets/s1-exploded.png" alt="VERA S1 声学路径示意">
+      <div class="copy">
+        <h2>双馈降噪路径</h2>
+        <p>前馈与反馈麦克风协同抑制低频噪声（示意）。</p>
+      </div>
+    </section>
+
+    <section data-act="reassemble" data-inactive inert aria-hidden="true">
+      <div class="copy">
+        <h2>精密合体</h2>
+        <p>声学参数收敛于平衡机身结构（示意）。</p>
+      </div>
+      <img data-asset="s1-hero" src="assets/s1-hero.png" alt="VERA S1 完整形态示意">
+    </section>
+
+    <section data-act="climax" data-inactive inert aria-hidden="true">
+      <div class="copy">
+        <h2>静听轮廓</h2>
+        <p>双耳对称轮廓构成最终记忆点（示意）。</p>
+      </div>
+      <img data-asset="s1-pair" src="assets/s1-pair.png" alt="VERA S1 双耳轮廓示意">
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('journey');
+  const pin = document.getElementById('stage');
+  const acts = [...root.querySelectorAll('[data-act]')];
+  const bounds = [0.18, 0.38, 0.60, 0.80, 1.0];
+  const media = matchMedia('(prefers-reduced-motion: no-preference)');
+  let frame = 0, last = 0, p = 0, ready = false;
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+
+  function paint(val) {
+    let idx = bounds.findIndex(end => val <= end);
+    if (idx < 0) idx = acts.length - 1;
+    acts.forEach((act, i) => {
+      const active = i === idx;
+      act.toggleAttribute('data-active', active);
+      act.toggleAttribute('data-inactive', !active);
+      act.inert = !active;
+      act.setAttribute('aria-hidden', active ? 'false' : 'true');
+      act.style.opacity = active ? '1' : '0';
+      act.style.visibility = active ? 'visible' : 'hidden';
+    });
+  }
+  function reset() {
+    acts.forEach(act => {
+      act.removeAttribute('data-active');
+      act.removeAttribute('data-inactive');
+      act.inert = false;
+      act.removeAttribute('aria-hidden');
+      act.style.opacity = '';
+      act.style.visibility = '';
+    });
+  }
+  function target() {
+    const box = root.getBoundingClientRect();
+    const span = box.height - pin.offsetHeight;
+    return span > 1 ? clamp01(-box.top / span) : 0;
+  }
+  function schedule() { if (media.matches && !frame) frame = requestAnimationFrame(tick); }
+  function tick(t) {
+    frame = 0;
+    if (!media.matches) return;
+    const q = target();
+    const dt = last ? Math.min(Math.max((t - last) / 1000, 0), 0.064) : 1 / 60;
+    last = t;
+    if (!ready) { p = q; ready = true; }
+    const alpha = 1 - Math.exp(-dt / 0.085);
+    p += (q - p) * alpha;
+    if (Math.abs(q - p) < 0.0001) p = q;
+    root.style.setProperty('--p', p.toFixed(6));
+    paint(p);
+    if (p !== q) schedule(); else last = 0;
+  }
+  function sync() {
+    if (!media.matches) {
+      cancelAnimationFrame(frame); frame = 0; last = 0; ready = false;
+      root.removeAttribute('data-enhanced'); root.style.removeProperty('--p'); reset();
+      return;
+    }
+    root.setAttribute('data-enhanced', '');
+    schedule();
+  }
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('resize', schedule);
+  media.addEventListener('change', sync);
+  sync();
+})();
+</script>
+</body>
+</html>

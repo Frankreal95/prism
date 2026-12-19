@@ -1,0 +1,46 @@
+{
+  "pack_spec": {
+    "schema_version": 1,
+    "id": "vera-dark-studio",
+    "ground": "#121316",
+    "edge_mode": "solid",
+    "identity": "VERA S1 over-ear headphones",
+    "materials": ["warm brushed titanium", "burnished copper"],
+    "lighting": {"key": "upper-left softbox", "temperature_k": 4300, "rim": "subtle warm edge light"},
+    "camera": {"projection": "perspective", "lens_mm": 85},
+    "canvas": {"ratio": "16:9", "width": 640, "height": 360}
+  },
+  "assets": [
+    {
+      "id": "s1-hero",
+      "kind": "generated",
+      "role": "stage",
+      "caption": "示意",
+      "src": "assets/s1-hero.png",
+      "shot": "assembled hero",
+      "subject_box": [0.54, 0.18, 0.88, 0.82],
+      "safe_rect": [0.05, 0.18, 0.45, 0.78]
+    },
+    {
+      "id": "s1-exploded",
+      "kind": "generated",
+      "role": "stage",
+      "caption": "示意",
+      "src": "assets/s1-exploded.png",
+      "shot": "exploded assembly",
+      "subject_box": [0.10, 0.25, 0.62, 0.75],
+      "safe_rect": [0.66, 0.18, 0.95, 0.78]
+    },
+    {
+      "id": "s1-pair",
+      "kind": "generated",
+      "role": "stage",
+      "caption": "示意",
+      "src": "assets/s1-pair.png",
+      "shot": "frontal symmetrical pair",
+      "subject_box": [0.22, 0.15, 0.78, 0.65],
+      "safe_rect": [0.18, 0.72, 0.82, 0.95],
+      "layers": ["left-cup", "right-cup"]
+    }
+  ]
+}

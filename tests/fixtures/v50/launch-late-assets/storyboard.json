@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "profile": "launch",
+  "driver": "native-scroll",
+  "stage": {
+    "root": "#journey",
+    "pin": "#stage",
+    "ground": "#121316",
+    "polarity": "dark",
+    "forbidden_polarity_flips": true
+  },
+  "acts": [
+    {"id": "opening", "end": 0.18, "hero": "headphones", "intent": "首屏展示完整耳机", "enter": "present", "assets": ["s1-hero"]},
+    {"id": "explode", "end": 0.38, "hero": "driver-assembly", "intent": "拆解内部结构", "enter": "separate", "assets": ["s1-exploded"]},
+    {"id": "inject_tech", "end": 0.60, "hero": "acoustic-path", "intent": "解释降噪机制", "enter": "trace", "assets": ["s1-exploded"]},
+    {"id": "reassemble", "end": 0.80, "hero": "headphones", "intent": "结构合体", "enter": "converge", "assets": ["s1-hero"]},
+    {"id": "climax", "end": 1.0, "hero": "product-pair", "intent": "双耳轮廓收束", "enter": "present", "assets": ["s1-pair"]}
+  ],
+  "continuity": ["保持 #121316 暗场影棚", "统一左上主光"],
+  "reduced_motion": "static-summary"
+}

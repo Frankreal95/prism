@@ -241,7 +241,96 @@ def make_sheet(pages):
     return sheet
 
 
-def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None):
+def _make_story_sheet(shots):
+    """Build story-contact-sheet.png from per-act viewport screenshots."""
+    max_w, max_h = 640, 420
+    tiles = []
+    for shot in shots:
+        with Image.open(shot["file"]) as im:
+            copy = im.convert("RGB")
+        copy.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+        tiles.append((shot, copy))
+    if not tiles:
+        return Image.new("RGB", (640, 200), "#121316")
+    w = max(im.width for _, im in tiles)
+    h = max(im.height for _, im in tiles)
+    cols = min(2, len(tiles))
+    rows = math.ceil(len(tiles) / cols)
+    pad_x, pad_y, top_pad = 36, 52, 48
+    canvas = Image.new("RGB", (cols * (w + pad_x) + pad_x, top_pad + rows * (h + pad_y) + 16), "#eeefed")
+    draw = ImageDraw.Draw(canvas)
+    title = ImageFont.load_default(size=15)
+    tick = ImageFont.load_default(size=12)
+    draw.text((pad_x, 14), f"Story Contact Sheet ({len(tiles)} acts)", font=title, fill="#27302f")
+    for i, (shot, im) in enumerate(tiles):
+        x = pad_x + (i % cols) * (w + pad_x)
+        y = top_pad + 26 + (i // cols) * (h + pad_y)
+        label = f"ACT {shot['index']:02d} · {shot['act_id']} (p={shot['actual_progress']:.2f})"
+        status = "settled" if shot["settled"] else "unsettled"
+        draw.text((x, y - 20), label, font=tick, fill="#27302f")
+        draw.text((x + im.width, y - 20), status, font=tick, anchor="ra", fill="#465350")
+        canvas.paste(im, (x, y))
+    return canvas
+
+
+def _load_stage_probe():
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from prism_lib import stage_probe
+    return stage_probe
+
+
+def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_chromium, vw, vh):
+    """Capture stage/*.png, story-contact-sheet.png, reduced-motion.png, and stage-facts.json."""
+    from playwright.sync_api import sync_playwright
+
+    stage_probe = _load_stage_probe()
+    uri = path.resolve().as_uri()
+    with sync_playwright() as pw:
+        browser = launch_chromium(pw)
+        try:
+            live_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+                                           reduced_motion="no-preference")
+            try:
+                live_page = live_ctx.new_page()
+                live_page.goto(uri, wait_until="load")
+                live_page.evaluate("document.fonts.ready")
+                stage_facts = stage_probe.capture_stage_for_inspect(
+                    live_page, (vw, vh), storyboard_data, out_dir, assets=assets_list,
+                )
+            finally:
+                live_ctx.close()
+
+            rm_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+                                         reduced_motion="reduce")
+            try:
+                rm_page = rm_ctx.new_page()
+                rm_page.goto(uri, wait_until="load")
+                rm_page.evaluate("document.fonts.ready")
+                rm_path = out_dir / "reduced-motion.png"
+                rm_page.screenshot(path=str(rm_path), full_page=True, animations="disabled")
+            finally:
+                rm_ctx.close()
+        finally:
+            browser.close()
+
+    story_sheet_path = out_dir / "story-contact-sheet.png"
+    _make_story_sheet(stage_facts["shots"]).save(story_sheet_path)
+    stage_facts["story_contact_sheet"] = str(story_sheet_path.resolve())
+    stage_facts["reduced_motion"] = str(rm_path.resolve())
+    facts_path = out_dir / "stage-facts.json"
+    facts_path.write_text(json.dumps(stage_facts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {
+        "story_contact_sheet": str(story_sheet_path.resolve()),
+        "stage_dir": str((out_dir / "stage").resolve()),
+        "stage_shots": [s["file"] for s in stage_facts["shots"]],
+        "reduced_motion": str(rm_path.resolve()),
+        "stage_facts": str(facts_path.resolve()),
+    }
+
+
+def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, storyboard=None, assets=None):
     path = path.resolve(strict=True)
     word_counts = []
     with tempfile.TemporaryDirectory(prefix="prism-inspect-") as tmp:
@@ -272,6 +361,25 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None):
         "- 领域术语旁边有白话释义的不扣分；没有释义、读者必须猜的术语记入 `narrative` 或 `typography` 的证据。",
         "- 标出 `min-height:100vh` 或 `900px` 之类撑出的大片空白页格，以及被分页或截屏切断的 `<figure>` 图表，记入 `finish`。", "",
     ]
+    story_extra = None
+    if storyboard is not None:
+        sb_data = json.loads(Path(storyboard).read_text(encoding="utf-8-sig"))
+        assets_list = None
+        if assets is not None:
+            raw_assets = json.loads(Path(assets).read_text(encoding="utf-8-sig"))
+            assets_list = raw_assets.get("assets") if isinstance(raw_assets, dict) else raw_assets
+        vp_list = _normalize_viewports(viewports)
+        vw, vh = vp_list[0] if vp_list else (1440, 900)
+        story_extra = _render_story_artifacts(path, sb_data, assets_list, out_dir, launch_chromium, vw, vh)
+        prompt += [
+            "## C 轨道分镜附加审阅", "",
+            "- 结合 `story-contact-sheet.png`、`stage/*.png` 与 `reduced-motion.png` 逐幕评估，不得仅凭首屏打分。",
+            "- Hook：首帧是否三秒识别产品与品牌个性？",
+            "- Narrative：每幕是否改变观众认知，结尾是否回收开头建立的对象？",
+            "- Typography：字体是否参与构图，而非浮在素材上的通用网页文字？",
+            "- Contrast：暗场层次、高光与文字经过的明暗区域是否受控？",
+            "- Finish：素材是否像同一影棚拍摄，转场是否保持空间与材质连续？", "",
+        ]
     if brief:
         prompt += ["## 读者任务", "", *(f"- {brief['reader'][k]}" for k in ("action", "success", "decision_basis")), ""]
     prompt += ["## 交回评分", "", f"把 scores.json 与本图放在同一目录，sheet_id 填 `{sheet_id}`。",
@@ -283,8 +391,11 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None):
                "运行 prism.py inspect --scores scores.json。在同一目录重渲修改后的作品。第二轮仍需返工时交人工裁定。自评达到门槛仍需独立审阅。", ""]
     for name in ("review_prompt.md", "inspect_prompt.md"):
         (out_dir / name).write_text("\n".join(prompt), encoding="utf-8")
-    return {"pages": len(pages), "page_facts": facts, "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
+    result = {"pages": len(pages), "page_facts": facts, "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
         ("contact_sheet", "contact_sheet.png"), ("prompt", "review_prompt.md"), ("schema", "scores.schema.json"))}}
+    if story_extra:
+        result.update(story_extra)
+    return result
 
 
 def assess(path):

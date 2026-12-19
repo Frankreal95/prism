@@ -613,6 +613,40 @@ def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
             }
         )
 
+    # S-motion-capability: warn when rotate-split has no separable layers or multi-asset pair.
+    if assets_data is not None:
+        assets_by_id = {
+            entry["id"].strip(): entry
+            for entry in assets_data["assets"]
+            if isinstance(entry, dict) and _nonempty_str(entry.get("id"))
+        }
+        for idx, (act_label, _, norm_assets, enter_action) in enumerate(act_tuples):
+            if enter_action != "rotate-split":
+                continue
+            unique_refs = list(dict.fromkeys(norm_assets))
+            if not unique_refs:
+                continue
+            known_refs = [ref for ref in unique_refs if ref in assets_by_id]
+            if not known_refs:
+                continue
+            has_layers = any(
+                isinstance(assets_by_id[ref].get("layers"), list) and len(assets_by_id[ref]["layers"]) > 0
+                for ref in known_refs
+            )
+            is_multi_asset = len(unique_refs) >= 2
+            if not has_layers and not is_multi_asset:
+                advisories.append(
+                    {
+                        "id": "S-motion-capability",
+                        "path": f"acts[{idx}].enter",
+                        "message": (
+                            f"Act {act_label!r} uses enter='rotate-split' with non-separable asset(s) {unique_refs} "
+                            "(no layers and single flat asset); add independent layers/assets, use a 3D model, "
+                            "or downgrade enter to a match-cut"
+                        ),
+                    }
+                )
+
     all_passed = not errors
     result = {
         "all_passed": all_passed,

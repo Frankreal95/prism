@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile": "launch",
+  "driver": "native-scroll",
+  "stage": {
+    "root": "#journey",
+    "pin": "#stage",
+    "ground": "#121316",
+    "polarity": "dark",
+    "forbidden_polarity_flips": true
+  },
+  "acts": [
+    {"id": "first", "end": 0.5, "hero": "frame-a", "intent": "第一幕展示", "enter": "present"},
+    {"id": "second", "end": 1.0, "hero": "frame-b", "intent": "第二幕展示", "enter": "converge"}
+  ],
+  "continuity": ["保持统一暗场"],
+  "reduced_motion": "static-summary"
+}

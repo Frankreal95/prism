@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Broken Sticky Fixture</title>
+<link rel="stylesheet" href="../../../../skill/cards/motion.css">
+<style>
+  :root { --p-ground: #121316; }
+  html, body { margin: 0; padding: 0; background: #121316; color: #F2EFE9; font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  /* overflow-x: hidden creates a scroll container ancestor that breaks window-level position: sticky */
+  .page-shell { overflow-x: hidden; overflow-y: hidden; }
+  #journey { --story-travel: 260svh; }
+  #stage { background: #121316; }
+  [data-act] { display: flex; align-items: center; justify-content: center; flex-direction: column; padding: 48px; }
+</style>
+</head>
+<body>
+<div class="page-shell">
+  <main id="journey" data-prism-story>
+    <div id="stage" data-prism-stage>
+      <section data-act="first" data-active><h1>Sticky 失效样本</h1><p>祖先 overflow:hidden 导致 pin 随文档滚走。</p></section>
+      <section data-act="second" data-inactive inert aria-hidden="true"><h2>第二幕</h2><p>此时 pin 已离开视口顶部。</p></section>
+    </div>
+  </main>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('journey');
+  const pin = document.getElementById('stage');
+  const acts = [...root.querySelectorAll('[data-act]')];
+  const media = matchMedia('(prefers-reduced-motion: no-preference)');
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  function update() {
+    if (!media.matches) return;
+    root.setAttribute('data-enhanced', '');
+    const box = root.getBoundingClientRect();
+    const span = box.height - pin.offsetHeight;
+    const p = span > 1 ? clamp01(-box.top / span) : 0;
+    root.style.setProperty('--p', p.toFixed(6));
+    const idx = p <= 0.5 ? 0 : 1;
+    acts.forEach((act, i) => {
+      const active = i === idx;
+      act.toggleAttribute('data-active', active);
+      act.toggleAttribute('data-inactive', !active);
+      act.inert = !active;
+      act.setAttribute('aria-hidden', active ? 'false' : 'true');
+      act.style.opacity = active ? '1' : '0';
+      act.style.visibility = active ? 'visible' : 'hidden';
+    });
+  }
+  addEventListener('scroll', update, { passive: true });
+  update();
+})();
+</script>
+</body>
+</html>

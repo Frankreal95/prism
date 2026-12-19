@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile": "launch",
+  "driver": "native-scroll",
+  "stage": {
+    "root": "#journey",
+    "pin": "#stage",
+    "ground": "#121316",
+    "polarity": "dark",
+    "forbidden_polarity_flips": true
+  },
+  "acts": [
+    {"id": "intro", "end": 0.5, "hero": "cta", "intent": "主按钮交互", "enter": "present"},
+    {"id": "overlay_bug", "end": 1.0, "hero": "overlay", "intent": "非活跃幕拦截点击负样本", "enter": "separate"}
+  ],
+  "continuity": ["保持暗场"],
+  "reduced_motion": "static-summary"
+}
