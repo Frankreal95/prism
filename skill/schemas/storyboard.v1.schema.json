@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://prism-design.local/schemas/storyboard.v1.schema.json",
   "title": "Prism Storyboard Contract v1",
-  "description": "Pre-build narrative contract locking stage polarity, act sequence, heroes, transition verbs, and asset references without prescribing templates or animation timelines.",
+  "description": "Pre-build narrative contract locking stage polarity, act sequence, heroes, transition verbs, cross-act transition devices/carriers, bookend, and asset references without prescribing templates or animation timelines.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -117,6 +117,12 @@
               "minLength": 1,
               "pattern": "\\S"
             }
+          },
+          "sample_at": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Optional probe/inspect sampling progress for this act; must fall inside the act range to take effect."
           }
         }
       }
@@ -133,6 +139,111 @@
       "type": "string",
       "minLength": 1,
       "pattern": "\\S"
+    },
+    "transitions": {
+      "type": "array",
+      "description": "Optional director transitions between adjacent acts. When present, every adjacent act pair needs one edge whose span straddles the act boundary.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "device",
+          "carrier",
+          "span"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "device": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Open-ended transition device (e.g. camera-push, morph, mask-wipe, object-carry, scale-through, rotate-handoff, cut). Not an enum."
+          },
+          "carrier": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Visual anchor/object that persists across the boundary."
+          },
+          "span": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "description": "[a, b] global progress window with 0 <= a < b <= 1 straddling the boundary."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Rationale; required when device is 'cut'."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "device": {
+                  "const": "cut"
+                }
+              },
+              "required": [
+                "device"
+              ]
+            },
+            "then": {
+              "required": [
+                "why"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "bookend": {
+      "description": "Optional opening/closing callback: a nonempty string or {opening_anchor, closing_callback}.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "opening_anchor",
+            "closing_callback"
+          ],
+          "properties": {
+            "opening_anchor": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "closing_callback": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        }
+      ]
     }
   },
   "allOf": [

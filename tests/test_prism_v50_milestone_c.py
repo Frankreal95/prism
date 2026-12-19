@@ -83,7 +83,7 @@ def _make_png(path, bg_hex="#121316", size=(320, 180), accent_hex=None):
 # ------------------------------------------------------------ 1. Budgets & lazy imports
 def test_budget_scroll_stage_js_size():
     assert SCROLL_STAGE_JS.is_file()
-    assert len(SCROLL_STAGE_JS.read_bytes()) <= 3072
+    assert len(SCROLL_STAGE_JS.read_bytes()) <= 4096
 
 
 def test_budget_motion_css_addition_and_tokens():

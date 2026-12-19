@@ -20,6 +20,7 @@ DIMENSIONS = {
     "contrast": "底色与信号色是否支持阅读",
     "finish": "裁切、换行、对齐与收尾是否完整",
 }
+STORY_NARRATIVE = "每幕是否改变观众认知，幕与幕之间是否连续衔接而非开关式硬切"
 
 
 def score_schema(sheet_id=None, pages=None):
@@ -299,6 +300,9 @@ def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_
                 stage_facts = stage_probe.capture_stage_for_inspect(
                     live_page, (vw, vh), storyboard_data, out_dir, assets=assets_list,
                 )
+                stage_facts["transitions"] = stage_probe.capture_transitions_for_inspect(
+                    live_page, (vw, vh), storyboard_data, out_dir, assets=assets_list,
+                )
             finally:
                 live_ctx.close()
 
@@ -325,6 +329,8 @@ def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_
         "story_contact_sheet": str(story_sheet_path.resolve()),
         "stage_dir": str((out_dir / "stage").resolve()),
         "stage_shots": [s["file"] for s in stage_facts["shots"]],
+        "transitions_dir": str((out_dir / "transitions").resolve()),
+        "transition_strips": [t["file"] for t in stage_facts["transitions"]],
         "reduced_motion": str(rm_path.resolve()),
         "stage_facts": str(facts_path.resolve()),
     }
@@ -348,16 +354,18 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, 
     schema = score_schema(sheet_id, len(pages))
     schema["x-prism"] = {"artifact": path.name, "pages": len(pages), "page_facts": facts}
     (out_dir / "scores.schema.json").write_text(json.dumps(schema, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    dims = dict(DIMENSIONS, narrative=STORY_NARRATIVE) if storyboard is not None else DIMENSIONS
     prompt = [
         "# 五维像素审阅", "", "先看顶部 3s Squint (480px) 三秒，移开视线，写下记住的主角和矛盾。",
         "再做 Brand-Swap Test，设想换成另一行业的名称和主角。如果画面骨架仍然适用，填 brand_swap_passed=false。",
         "用 brand_swap_note 记录依据。", "", f"审阅 contact_sheet.png 的 {len(pages)} 页。每一页单独按 A–H 列、1–6 行定位。",
         "逐项打 0–10 整数分，并记录页码、格子和实际看到的元素。需要返工的格子写具体修改动作。", "",
-        *[f"- `{k}`　{v}" for k, v in DIMENSIONS.items()], "",
+        *[f"- `{k}`　{v}" for k, v in dims.items()], "",
         "## 审阅口径", "",
         "- 区分两种语言：给用户的对话与选择卡必须零黑话；作品正文要保留专业深度，不能为了好懂把机制和证据删浅。",
-        "- `narrative` 的五环读者测试（事件/结论 → 机制 → 证据 → 影响 → 边界/未知项）只适用于 Read / Operate 模式的完整报告："
-        "每缺一环在对应页格记一条，缺环越多分越低。封面、单张宣传页等不机械套用五环扣分，只评它承担的那一环是否清楚。",
+        *([] if storyboard is not None else [
+            "- `narrative` 的五环读者测试（事件/结论 → 机制 → 证据 → 影响 → 边界/未知项）只适用于 Read / Operate 模式的完整报告："
+            "每缺一环在对应页格记一条，缺环越多分越低。封面、单张宣传页等不机械套用五环扣分，只评它承担的那一环是否清楚。"]),
         "- 领域术语旁边有白话释义的不扣分；没有释义、读者必须猜的术语记入 `narrative` 或 `typography` 的证据。",
         "- 标出 `min-height:100vh` 或 `900px` 之类撑出的大片空白页格，以及被分页或截屏切断的 `<figure>` 图表，记入 `finish`。", "",
     ]
@@ -373,9 +381,13 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, 
         story_extra = _render_story_artifacts(path, sb_data, assets_list, out_dir, launch_chromium, vw, vh)
         prompt += [
             "## C 轨道分镜附加审阅", "",
-            "- 结合 `story-contact-sheet.png`、`stage/*.png` 与 `reduced-motion.png` 逐幕评估，不得仅凭首屏打分。",
+            "- 结合 `story-contact-sheet.png`、`stage/*.png`、`transitions/*.png` 与 `reduced-motion.png` 逐幕评估，不得仅凭首屏打分。",
+            "- 本轨道不套用研报五环读者测试；`narrative` 只评幕序推进与跨幕衔接。",
             "- Hook：首帧是否三秒识别产品与品牌个性？",
-            "- Narrative：每幕是否改变观众认知，结尾是否回收开头建立的对象？",
+            "- Narrative：每幕是否改变观众认知？",
+            "- 跨幕转场是否有连续衔接与巧思？逐张看 `transitions/*.png` 胶片条：边界处留下了什么锚点（carrier）、离开什么、进来什么；"
+            "前后两帧瞬间整屏互换、没有任何交叠帧的记为开关式硬切。",
+            "- 结尾是否回收开头建立的对象？对照首幕与末幕，开头建立的字标、产品或物件是否在收尾被召回并完成意义。",
             "- Typography：字体是否参与构图，而非浮在素材上的通用网页文字？",
             "- Contrast：暗场层次、高光与文字经过的明暗区域是否受控？",
             "- Finish：素材是否像同一影棚拍摄，转场是否保持空间与材质连续？", "",

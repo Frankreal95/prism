@@ -17,7 +17,10 @@ except ImportError:
 
 DEFAULT_FIXED_DEPTHS = (0.0, 0.25, 0.50, 0.75, 0.95, 1.0)
 STICKY_PROBE_DEPTHS = (0.20, 0.50, 0.80)
-MAX_SAMPLES_DEFAULT = 20
+MAX_SAMPLES_DEFAULT = 28
+DEFAULT_TRANSITION_HALF = 0.03
+TRANSITION_FRACTIONS = (0.25, 0.5, 0.75)
+STRIP_FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
 SETTLE_TIMEOUT_MS = 1500
 ASSET_DECODE_TIMEOUT_MS = 1200
 _DECODE_LUT = tuple(_srgb_to_linear(i / 255.0) for i in range(256))
@@ -42,6 +45,9 @@ class StageSnapshot:
     settle_reason: str | None = None
     act_states: tuple = ()
     gradient_elements: tuple = ()
+    act_opacities: tuple = ()
+    carrier_boxes: tuple = ()
+    transition_edge: str | None = None
 
 
 @dataclass(frozen=True)
@@ -104,8 +110,56 @@ def compute_act_ranges(storyboard):
     return ranges
 
 
+def compute_transition_windows(storyboard):
+    """Return ordered boundary windows [{edge, from, to, boundary, span, device, declared}].
+
+    Uses storyboard transitions[].span when declared for the adjacent pair, otherwise end ± 0.03.
+    """
+    if not isinstance(storyboard, dict):
+        return []
+    acts = [a for a in storyboard.get("acts") or [] if isinstance(a, dict) and a.get("id") is not None]
+    declared = {}
+    for t in storyboard.get("transitions") or []:
+        if isinstance(t, dict) and isinstance(t.get("span"), (list, tuple)) and len(t["span"]) == 2:
+            declared[(str(t.get("from", "")).strip(), str(t.get("to", "")).strip())] = t
+    windows = []
+    for i in range(len(acts) - 1):
+        src, dst = str(acts[i]["id"]).strip(), str(acts[i + 1]["id"]).strip()
+        boundary = float(acts[i]["end"])
+        t = declared.get((src, dst))
+        if t is not None:
+            lo, hi = float(t["span"][0]), float(t["span"][1])
+            device = str(t.get("device") or "").strip() or None
+        else:
+            lo = max(0.0, boundary - DEFAULT_TRANSITION_HALF)
+            hi = min(1.0, boundary + DEFAULT_TRANSITION_HALF)
+            device = None
+        windows.append({
+            "edge": f"{src}->{dst}",
+            "from": src,
+            "to": dst,
+            "boundary": round(boundary, 4),
+            "span": [round(lo, 4), round(hi, 4)],
+            "device": device,
+            "declared": t is not None,
+        })
+    return windows
+
+
+def transition_sample_points(window, fractions=TRANSITION_FRACTIONS):
+    lo, hi = window["span"]
+    return [round(lo + (hi - lo) * f, 4) for f in fractions]
+
+
+def _edge_for_progress(windows, progress):
+    for w in windows:
+        if any(abs(progress - q) <= 1e-4 for q in transition_sample_points(w)):
+            return w["edge"]
+    return None
+
+
 def build_sample_plan(storyboard=None, scroll_scan=None, max_samples=MAX_SAMPLES_DEFAULT):
-    """Build primary fixed depths + secondary contract-driven act stable-zone midpoints."""
+    """Build primary fixed depths + act stable-zone midpoints + boundary transition frames."""
     base = parse_scroll_scan(scroll_scan) if scroll_scan is not None else list(DEFAULT_FIXED_DEPTHS)
     planned = list(base)
     act_ranges = compute_act_ranges(storyboard)
@@ -128,6 +182,9 @@ def build_sample_plan(storyboard=None, scroll_scan=None, max_samples=MAX_SAMPLES
                 planned.append(custom)
         elif not any(zone_lo - 1e-6 <= p <= zone_hi + 1e-6 for p in planned):
             planned.append(round((start + end) / 2.0, 4))
+    # Boundary hand-off frames (inside each transition window) for D-hard-cut evidence.
+    for window in compute_transition_windows(storyboard):
+        planned.extend(transition_sample_points(window))
     planned = _dedupe(planned)
     over_budget = len(planned) > max_samples
     if over_budget:
@@ -296,7 +353,7 @@ def _ab_pixel_diff(png_a, png_b, exclude_rects=()):
         }
 
 
-_SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decodeTimeoutMs}) => {
+_SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decodeTimeoutMs, relaxed}) => {
   const clamp = x => Math.max(0, Math.min(1, x));
   const root = rootSel ? document.querySelector(rootSel) : document.querySelector('[data-prism-story]');
   const pin = pinSel ? document.querySelector(pinSel) : document.querySelector('[data-prism-stage]');
@@ -389,11 +446,12 @@ _SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decode
     lastP = readP();
     const pTarget = hasStage && travel > 1 ? clamp((window.scrollY - startY) / travel) : progress;
     const pOk = !pTracked || lastP === null || Math.abs(lastP - pTarget) < 0.002;
-    if (maxPos < 0.5 && maxOp < 0.01 && pOk) {
+    // Transition frames may legitimately keep moving (continuous hand-off); only require p convergence.
+    if (pOk && (relaxed || (maxPos < 0.5 && maxOp < 0.01))) {
       stableFrames++;
       if (stableFrames >= 3) {
         settled = true;
-        settleReason = 'stable';
+        settleReason = relaxed && (maxPos >= 0.5 || maxOp >= 0.01) ? 'stable_relaxed' : 'stable';
         break;
       }
     } else {
@@ -494,9 +552,13 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     const explicitActive = el.hasAttribute('data-active');
     const explicitInactive = el.hasAttribute('data-inactive') || el.hasAttribute('inert') || el.getAttribute('aria-hidden') === 'true';
     const active = explicitActive ? true : (explicitInactive ? false : op >= 0.5);
+    const own = css(el);
     return {
       id,
       active,
+      transitioning: el.hasAttribute('data-transitioning'),
+      computed_opacity: Math.round(parseFloat(own.opacity) * 10000) / 10000,
+      visibility: own.visibility,
       explicit_active: explicitActive,
       explicit_inactive: explicitInactive,
       inert: !!el.inert,
@@ -886,8 +948,20 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     });
   }
 
+  const carrierBoxes = [...document.querySelectorAll('[data-carrier]')].slice(0, 24).map(el => {
+    const r = el.getBoundingClientRect();
+    const actEl = el.closest('[data-act]');
+    return {
+      carrier: el.getAttribute('data-carrier') || '',
+      act: actEl ? (actEl.getAttribute('data-act') || '') : null,
+      rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+      opacity: Math.round(effOpacity(el) * 10000) / 10000,
+    };
+  });
+
   return {
     viewport: [vw, vh],
+    carrier_boxes: carrierBoxes,
     active_acts: activeActs,
     act_states: actStates,
     assets: assetSnapshots,
@@ -1005,6 +1079,19 @@ def _run_combined_ambient_ab(page, candidates, exclude_rects):
     return _ab_pixel_diff(png_a, png_b, exclude_rects=exclude_rects)
 
 
+def _act_opacities(act_states):
+    return tuple(
+        {
+            "id": a["id"],
+            "opacity": a["opacity"],
+            "computed_opacity": a.get("computed_opacity"),
+            "visibility": a.get("visibility"),
+            "transitioning": bool(a.get("transitioning")),
+        }
+        for a in act_states
+    )
+
+
 def _check_click_actionability(page, hit_targets):
     """Run Playwright trial click actionability on targets showing inactive-act point hits."""
     updated = []
@@ -1043,6 +1130,7 @@ def probe_stage(
     root_sel = stage_cfg.get("root")
     pin_sel = stage_cfg.get("pin")
     mode = "storyboard" if storyboard is not None else "scroll_scan"
+    windows = compute_transition_windows(storyboard)
 
     if screenshot_dir is not None:
         shot_dir = Path(screenshot_dir)
@@ -1059,6 +1147,7 @@ def probe_stage(
     ambient_done = False
 
     for idx, progress in enumerate(planned):
+        edge = _edge_for_progress(windows, progress)
         settle = page.evaluate(
             _SCROLL_AND_SETTLE_JS,
             {
@@ -1067,6 +1156,7 @@ def probe_stage(
                 "pinSel": pin_sel,
                 "timeoutMs": settle_timeout_ms,
                 "decodeTimeoutMs": ASSET_DECODE_TIMEOUT_MS,
+                "relaxed": edge is not None,
             },
         )
         dom = page.evaluate(
@@ -1140,6 +1230,9 @@ def probe_stage(
                 settle_reason=settle.get("settle_reason"),
                 act_states=tuple(dom["act_states"]),
                 gradient_elements=tuple(dom["gradient_elements"]),
+                act_opacities=_act_opacities(dom["act_states"]),
+                carrier_boxes=tuple(dom.get("carrier_boxes") or ()),
+                transition_edge=edge,
             )
         )
 
@@ -1293,3 +1386,77 @@ def capture_stage_for_inspect(
         "shots": shots,
         "unsettled": unsettled,
     }
+
+
+def capture_transitions_for_inspect(
+    page,
+    viewport,
+    storyboard,
+    out_dir,
+    assets=None,
+    settle_timeout_ms=SETTLE_TIMEOUT_MS,
+):
+    """Capture a 5-frame horizontal film strip per act boundary into out_dir/transitions/."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    trans_dir = Path(out_dir) / "transitions"
+    trans_dir.mkdir(parents=True, exist_ok=True)
+    stage_cfg = (storyboard or {}).get("stage") or {}
+    root_sel = stage_cfg.get("root")
+    pin_sel = stage_cfg.get("pin")
+    strips = []
+    for idx, window in enumerate(compute_transition_windows(storyboard), 1):
+        frames = []
+        images = []
+        for q in transition_sample_points(window, STRIP_FRACTIONS):
+            settle = page.evaluate(
+                _SCROLL_AND_SETTLE_JS,
+                {
+                    "progress": q,
+                    "rootSel": root_sel,
+                    "pinSel": pin_sel,
+                    "timeoutMs": settle_timeout_ms,
+                    "decodeTimeoutMs": ASSET_DECODE_TIMEOUT_MS,
+                    "relaxed": True,
+                },
+            )
+            dom = page.evaluate(
+                _COLLECT_DOM_SNAPSHOT_JS,
+                {"assets": assets or [], "rootSel": root_sel, "pinSel": pin_sel},
+            )
+            with Image.open(BytesIO(page.screenshot(animations="disabled"))) as im:
+                tile = im.convert("RGB")
+            tile.thumbnail((360, 240), Image.Resampling.LANCZOS)
+            images.append(tile)
+            frames.append({
+                "progress": q,
+                "actual_progress": round(float(settle["actual_progress"]), 4),
+                "settled": bool(settle["settled"]),
+                "active_acts": dom["active_acts"],
+                "acts": {
+                    a["id"]: {"opacity": a["opacity"], "visibility": a.get("visibility"),
+                              "transitioning": bool(a.get("transitioning"))}
+                    for a in dom["act_states"] if a["id"] in (window["from"], window["to"])
+                },
+            })
+        tw = max(im.width for im in images)
+        th = max(im.height for im in images)
+        pad, top, label_h = 16, 34, 40
+        strip = Image.new("RGB", (pad + len(images) * (tw + pad), top + th + label_h), "#eeefed")
+        draw = ImageDraw.Draw(strip)
+        title = ImageFont.load_default(size=14)
+        tick = ImageFont.load_default(size=11)
+        device = window["device"] or "undeclared"
+        draw.text((pad, 10), f"{window['edge']}  boundary={window['boundary']}  span={window['span']}  device={device}",
+                  font=title, fill="#27302f")
+        for i, (im, fr) in enumerate(zip(images, frames)):
+            x = pad + i * (tw + pad)
+            strip.paste(im, (x, top))
+            ops = " ".join(f"{k}={v['opacity']:.2f}{'*' if v['transitioning'] else ''}" for k, v in fr["acts"].items())
+            draw.text((x, top + th + 6), f"p={fr['progress']:.3f}", font=tick, fill="#27302f")
+            draw.text((x, top + th + 21), ops[:60], font=tick, fill="#465350")
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{window['from']}_to_{window['to']}").strip("-") or f"edge-{idx}"
+        out_file = trans_dir / f"{idx:02d}-{slug}.png"
+        strip.save(out_file)
+        strips.append({**window, "index": idx, "file": str(out_file.resolve()), "frames": frames})
+    return strips

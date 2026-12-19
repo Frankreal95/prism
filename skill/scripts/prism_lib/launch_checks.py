@@ -5,8 +5,10 @@ import statistics
 
 try:
     from prism_lib.asset_pack import check_rendered_seam as _check_rendered_seam
+    from prism_lib.stage_probe import compute_transition_windows as _transition_windows
 except ImportError:
     from .asset_pack import check_rendered_seam as _check_rendered_seam
+    from .stage_probe import compute_transition_windows as _transition_windows
 
 AMBIENT_MAX_P95_DL = 0.10
 AMBIENT_MAX_P95_DAB = 0.025
@@ -15,6 +17,9 @@ AMBIENT_MIN_AREA_RATIO = 0.15
 POLARITY_DARK_MAX_L = 0.35
 POLARITY_LIGHT_MIN_L = 0.75
 POLARITY_MIN_DELTA_L = 0.40
+
+HARD_CUT_PARTIAL_LO = 0.05
+HARD_CUT_PARTIAL_HI = 0.95
 
 STICKY_TOP_TOL_PX = 4.0
 OCCLUSION_MIN_OVERLAP = 0.25
@@ -54,6 +59,13 @@ LAUNCH_RULES = {
         "interaction-safety",
         "An inactive act retains focusable or partially overlapping controls without full inert isolation.",
         "Add pointer-events:none, inert, and aria-hidden='true' to inactive acts when switching active state.",
+    ),
+    "D-hard-cut": (
+        "hard_cut",
+        "major",
+        "visual-continuity",
+        "Adjacent acts swap visibility instantly at the boundary (opacity = active ? 1 : 0) with no overlapping hand-off frame or persistent carrier.",
+        "Drive acts with actTimeline(): mark both acts data-transitioning inside the span, crossfade/carry a shared anchor, keep inert on the non-owner; or declare device='cut' with a why.",
     ),
 }
 
@@ -262,7 +274,8 @@ def check_hidden_at_rest_multistate(probe_result, storyboard=None):
     # 2. For every settled snapshot, required text belonging to an active act must have opacity >= 0.85.
     seen_active_issues = set()
     for snap in snapshots:
-        if not snap.settled:
+        # Boundary hand-off frames are intentionally mid-fade; D-hard-cut owns them.
+        if not snap.settled or snap.transition_edge:
             continue
         active_set = set(snap.active_acts)
         for tb in snap.text_boxes:
@@ -328,8 +341,13 @@ def classify_ambient_lights(probe_result):
             reasons.append("intercepts_pointer_events")
         if p.get("layout_changed"):
             reasons.append("layout_changed")
+        zero_delta = False
         if ab.get("inconclusive"):
             reasons.append(ab.get("reason") or "ab_inconclusive")
+        elif ab.get("p95_delta_l") == 0.0 and ab.get("p95_delta_ab") == 0.0:
+            # Toggling the layer changed nothing measurable: occluded/invisible light cannot certify ambient.
+            zero_delta = True
+            reasons.append("ab_zero_delta")
         else:
             if ab.get("p95_delta_l", 1.0) > AMBIENT_MAX_P95_DL:
                 reasons.append(f"p95_delta_l={ab['p95_delta_l']:.4f}>{AMBIENT_MAX_P95_DL}")
@@ -345,7 +363,9 @@ def classify_ambient_lights(probe_result):
         classifications.append({
             "selector": p["selector"],
             "light_type": p.get("light_type"),
-            "classification": "studio_ambient" if is_ambient else "decorative_gradient",
+            "classification": (
+                "studio_ambient" if is_ambient else ("inconclusive" if zero_delta else "decorative_gradient")
+            ),
             "severity": "info" if is_ambient else "minor",
             "reasons": reasons,
             "p95_delta_l": ab.get("p95_delta_l"),
@@ -387,7 +407,13 @@ def classify_ambient_lights(probe_result):
                 "severity": "minor",
                 "mechanism": "committed-direction",
                 "selector": item["selector"],
-                "measured": f"Ambient marker rejected on {item['selector']}: {', '.join(item['reasons'])}",
+                "classification": item["classification"],
+                "measured": (
+                    f"Ambient marker inconclusive on {item['selector']}: A/B toggle produced p95_dL=0 and p95_dab=0 "
+                    "(light has no measurable visual effect; it may be occluded, transparent or off-stage)"
+                    if item["classification"] == "inconclusive"
+                    else f"Ambient marker rejected on {item['selector']}: {', '.join(item['reasons'])}"
+                ),
                 "why_it_hurts_scenario": "High-chroma or improperly structured gradients cannot bypass D-gradient-chrome with data-prism-light.",
                 "causal_fix": "Reduce chroma/opacity to subtle studio radial illumination or use a flat stage ground.",
                 "waivable": True,
@@ -437,7 +463,7 @@ def check_stage_polarity(probe_result, storyboard):
     # Median background OKLab L per act across settled snapshots
     act_ls = {}
     for snap in probe_result.snapshots:
-        if not snap.settled or not snap.background_samples:
+        if not snap.settled or not snap.background_samples or snap.transition_edge:
             continue
         ls = [s["oklab"][0] for s in snap.background_samples if not s.get("covered")]
         if len(ls) < 3:
@@ -736,6 +762,76 @@ def check_rendered_seams_from_snapshots(probe_result, assets, ground_hex):
     return findings
 
 
+def _act_opacity_map(snap):
+    rows = snap.act_opacities or snap.act_states
+    return {str(r.get("id")): float(r.get("opacity") or 0.0) for r in rows}
+
+
+def check_hard_cut(probe_result, storyboard):
+    """Flag boundaries where visible acts swap with no overlapping frame (D-hard-cut, major).
+
+    A boundary passes when any sampled frame inside its window shows a partially visible act
+    (0.05 < opacity < 0.95) or both acts above 0.05, when a [data-carrier] stays visible across the
+    window, or when the storyboard declares device='cut'. Too few samples -> no finding (unverified).
+    """
+    if not isinstance(storyboard, dict) or probe_result.mode != "storyboard":
+        return []
+    findings = []
+    lo_t, hi_t = HARD_CUT_PARTIAL_LO, HARD_CUT_PARTIAL_HI
+    for window in _transition_windows(storyboard):
+        if window["device"] == "cut":
+            continue
+        lo, hi = window["span"]
+        frames = sorted(
+            (s for s in probe_result.snapshots if lo - 1e-4 <= s.requested_progress <= hi + 1e-4),
+            key=lambda s: s.requested_progress,
+        )
+        src, dst = window["from"], window["to"]
+        states = []
+        for snap in frames:
+            ops = _act_opacity_map(snap)
+            if src not in ops or dst not in ops:
+                continue
+            states.append((snap, ops[src], ops[dst]))
+        if len(states) < 2:
+            continue
+        overlap = any(
+            lo_t < a < hi_t or lo_t < b < hi_t or (a > lo_t and b > lo_t) for _, a, b in states
+        )
+        if overlap:
+            continue
+        src_only = [i for i, (_, a, b) in enumerate(states) if a >= hi_t and b <= lo_t]
+        dst_only = [i for i, (_, a, b) in enumerate(states) if b >= hi_t and a <= lo_t]
+        if not src_only or not dst_only or min(src_only) > max(dst_only):
+            continue
+        carriers = None
+        for snap, _, _ in states:
+            names = {c.get("carrier") for c in snap.carrier_boxes if (c.get("opacity") or 0) > lo_t and c.get("carrier")}
+            carriers = names if carriers is None else carriers & names
+        if carriers:
+            continue
+        last_src = states[max(i for i in src_only if i < max(dst_only))][0].requested_progress
+        first_dst = states[min(i for i in dst_only if i > min(src_only))][0].requested_progress
+        evidence = [
+            {"progress": snap.requested_progress, src: round(a, 3), dst: round(b, 3)} for snap, a, b in states
+        ]
+        findings.append(
+            _make_launch_finding(
+                "D-hard-cut",
+                (
+                    f"{window['edge']}: visible act swaps between p={last_src} and p={first_dst} "
+                    f"with no overlapping frame across {len(states)} samples in span {window['span']}"
+                ),
+                boundary=window["edge"],
+                acts=[src, dst],
+                span=window["span"],
+                declared_device=window["device"],
+                samples=evidence,
+            )
+        )
+    return findings
+
+
 def evaluate_stage_probe(probe_result, storyboard=None, assets=None, pack_ground=None):
     """Run all Milestone C checks on a ProbeResult and return structured results."""
     findings = []
@@ -762,6 +858,7 @@ def evaluate_stage_probe(probe_result, storyboard=None, assets=None, pack_ground
     findings.extend(ambient["blocked_findings"])
 
     findings.extend(check_stage_polarity(probe_result, storyboard))
+    findings.extend(check_hard_cut(probe_result, storyboard))
     findings.extend(check_sticky_travel(probe_result))
     findings.extend(check_subject_occlusion(probe_result, assets))
     hard_blockers, minor_hit_findings = check_inactive_hit(probe_result)

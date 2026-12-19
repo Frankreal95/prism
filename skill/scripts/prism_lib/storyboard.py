@@ -153,6 +153,26 @@ def build_locked_fields(storyboard_data, assets_data=None):
             for act in acts
         ],
     }
+    # Director transitions/bookend are locked only when declared, so legacy digests stay byte-identical.
+    if isinstance(storyboard_data.get("transitions"), list):
+        locked["transitions"] = [
+            {
+                "from": t["from"].strip(),
+                "to": t["to"].strip(),
+                "device": t["device"].strip(),
+                "carrier": t["carrier"].strip(),
+                "span": [float(t["span"][0]), float(t["span"][1])],
+            }
+            for t in storyboard_data["transitions"]
+        ]
+    bookend = storyboard_data.get("bookend")
+    if isinstance(bookend, str):
+        locked["bookend"] = bookend.strip()
+    elif isinstance(bookend, dict):
+        locked["bookend"] = {
+            "opening_anchor": bookend["opening_anchor"].strip(),
+            "closing_callback": bookend["closing_callback"].strip(),
+        }
     pack_spec = assets_data.get("pack_spec") if isinstance(assets_data, dict) else None
     if isinstance(pack_spec, dict):
         locked["pack_spec"] = copy.deepcopy(pack_spec)
@@ -292,12 +312,84 @@ def _validate_with_jsonschema(data, covered_paths):
                 continue
         elif path in covered_paths:
             continue
+        if path.startswith(("transitions", "bookend")) and any(
+            path.startswith(c) for c in covered_paths if c.startswith(("transitions", "bookend"))
+        ):
+            continue  # granular S-transition/S-schema checks already reported this subtree
         extra.append({"id": "S-schema", "path": path, "message": err.message})
     return extra
 
 
+def _check_transitions(data, act_bounds, add_error):
+    """Hard S-transition checks; returns [(edge_label, device)] in act-boundary order for advisories."""
+    transitions = data["transitions"]
+    if not isinstance(transitions, list):
+        add_error("S-schema", "transitions", "transitions must be an array of {from, to, device, carrier, span}")
+        return []
+    allowed = {"from", "to", "device", "carrier", "span", "why"}
+    edges = {}
+    for idx, item in enumerate(transitions):
+        base = f"transitions[{idx}]"
+        if not isinstance(item, dict):
+            add_error("S-schema", base, f"{base} must be a JSON object")
+            continue
+        extra_keys = sorted(set(item) - allowed)
+        if extra_keys:
+            add_error("S-schema", base, f"{base} has unexpected keys {extra_keys}")
+        ok = True
+        for key in ("from", "to", "device", "carrier"):
+            if not _nonempty_str(item.get(key)):
+                add_error("S-transition", f"{base}.{key}", f"{base}.{key} must be a nonempty string")
+                ok = False
+        span = item.get("span")
+        span_ok = (
+            isinstance(span, list) and len(span) == 2 and all(_is_finite_number(v) for v in span)
+            and 0.0 <= float(span[0]) < float(span[1]) <= 1.0
+        )
+        if not span_ok:
+            add_error("S-transition", f"{base}.span", f"{base}.span must be [a, b] with 0 <= a < b <= 1; got {span!r}")
+            ok = False
+        if "why" in item and not _nonempty_str(item["why"]):
+            add_error("S-transition", f"{base}.why", f"{base}.why must be a nonempty string when present")
+        if _nonempty_str(item.get("device")) and item["device"].strip() == "cut" and not _nonempty_str(item.get("why")):
+            add_error("S-transition", f"{base}.why", f"{base} uses device='cut' and must explain the hard cut in why")
+        if not ok:
+            continue
+        key = (item["from"].strip(), item["to"].strip())
+        if key in edges:
+            add_error("S-transition", base, f"Duplicate transition {key[0]}->{key[1]}")
+            continue
+        edges[key] = (idx, item["device"].strip(), (float(span[0]), float(span[1])))
+
+    if act_bounds is None:
+        return []
+    adjacent = {(act_bounds[i][0], act_bounds[i + 1][0]): act_bounds[i][1] for i in range(len(act_bounds) - 1)}
+    for (src, dst), (idx, _, _) in edges.items():
+        if (src, dst) not in adjacent:
+            add_error(
+                "S-transition",
+                f"transitions[{idx}]",
+                f"Transition {src}->{dst} does not join adjacent acts (expected one of {[f'{a}->{b}' for a, b in adjacent]})",
+            )
+    ordered = []
+    for (src, dst), boundary in adjacent.items():
+        label = f"{src}->{dst}"
+        if (src, dst) not in edges:
+            add_error("S-transition", "transitions", f"Missing transition for act boundary {label} (end={boundary})")
+            continue
+        idx, device, (a, b) = edges[(src, dst)]
+        if not a < boundary < b:
+            add_error(
+                "S-transition",
+                f"transitions[{idx}].span",
+                f"Transition {label} span [{a}, {b}] must straddle the boundary {boundary} (a < end < b)",
+            )
+        ordered.append((label, device))
+    return ordered
+
+
 def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
-    """Validate storyboard.json against the 8 hard checks and 5 soft advisories.
+    """Validate storyboard.json hard checks (incl. optional S-transition) and soft advisories.
 
     Writes lock_path only when all hard checks pass.
     """
@@ -477,6 +569,11 @@ def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
                 valid_spans.append((norm_id or base, end_f - prev_end))
             prev_end = max(prev_end, end_f) if (0.0 < end_f <= 1.0) else prev_end
 
+        if "sample_at" in act:
+            sample_at = act["sample_at"]
+            if not _is_finite_number(sample_at) or not 0.0 <= float(sample_at) <= 1.0:
+                add_error("S-schema", f"{base}.sample_at", f"{base}.sample_at must be a number in [0, 1]; got {sample_at!r}")
+
         # 5. S-hero
         hero_val = act.get("hero")
         intent_val = act.get("intent")
@@ -529,6 +626,25 @@ def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
                     f"acts[{len(acts_list) - 1}].end",
                     f"Final act end must equal 1.0 (got {last_end})",
                 )
+
+    # Director transitions & bookend (optional; legacy storyboards without them are unaffected).
+    act_bounds = None
+    if acts_list and all(
+        isinstance(a, dict) and _nonempty_str(a.get("id")) and _is_finite_number(a.get("end")) for a in acts_list
+    ):
+        act_bounds = [(a["id"].strip(), float(a["end"])) for a in acts_list]
+    transition_devices = _check_transitions(data, act_bounds, add_error) if "transitions" in data else []
+    if "bookend" in data:
+        bookend = data["bookend"]
+        if isinstance(bookend, dict):
+            for key in ("opening_anchor", "closing_callback"):
+                if not _nonempty_str(bookend.get(key)):
+                    add_error("S-schema", f"bookend.{key}", f"bookend.{key} must be a nonempty string")
+            extra_keys = sorted(set(bookend) - {"opening_anchor", "closing_callback"})
+            if extra_keys:
+                add_error("S-schema", "bookend", f"bookend has unexpected keys {extra_keys}")
+        elif not _nonempty_str(bookend):
+            add_error("S-schema", "bookend", "bookend must be a nonempty string or {opening_anchor, closing_callback}")
 
     # 7. S-ground-conflict
     if assets_data is not None and isinstance(assets_data.get("pack_spec"), dict):
@@ -590,6 +706,25 @@ def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
                     "id": "S-repeat-hero",
                     "path": f"acts[{idx}].hero",
                     "message": f"Acts {ids_slice} repeat the same (hero, assets, enter) state",
+                }
+            )
+
+    # S-repeat-transition: two or more consecutive boundaries reuse the same device.
+    device_streak = 0
+    for idx, (edge_label, device) in enumerate(transition_devices):
+        if idx > 0 and device == transition_devices[idx - 1][1]:
+            device_streak += 1
+        else:
+            device_streak = 1
+        if device_streak == 2:
+            advisories.append(
+                {
+                    "id": "S-repeat-transition",
+                    "path": "transitions",
+                    "message": (
+                        f"Boundaries {transition_devices[idx - 1][0]} and {edge_label} repeat device {device!r}; "
+                        "vary the hand-off so each boundary reads as a deliberate choice"
+                    ),
                 }
             )
 

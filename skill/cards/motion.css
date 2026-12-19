@@ -49,7 +49,8 @@ dialog, [role="dialog"], .drawer, .p-overlay { overscroll-behavior: contain; }
     pointer-events: none;
   }
   [data-enhanced] [data-act][data-active] { pointer-events: auto; }
-  [data-enhanced] [data-act][data-inactive] { opacity: 0; visibility: hidden; }
+  [data-enhanced] [data-act][data-inactive]:not([data-transitioning]) { opacity: 0; visibility: hidden; }
+  [data-enhanced] [data-act][data-transitioning] { visibility: visible; }
   [data-enhanced] [data-motion-layer] {
     transform-origin: 50% 50%;
     backface-visibility: hidden;

@@ -134,6 +134,9 @@ LAUNCH_RULES = {
     "D-inactive-hit": ("inactive_hit", "minor", "interaction-safety",
                        "An inactive act retains focusable or partially overlapping controls without full inert isolation.",
                        "Add pointer-events:none, inert, and aria-hidden='true' to inactive acts when switching active state."),
+    "D-hard-cut": ("hard_cut", "major", "visual-continuity",
+                   "Adjacent acts swap visibility instantly at the boundary (opacity = active ? 1 : 0) with no overlapping hand-off frame or persistent carrier.",
+                   "Drive acts with actTimeline(): mark both acts data-transitioning inside the span, crossfade/carry a shared anchor, keep inert on the non-owner; or declare device='cut' with a why."),
 }
 REFLEX_RULES = {
     "R-eyebrow": ("A tracked uppercase label competes with its heading.", "Use the heading to carry the information."),
