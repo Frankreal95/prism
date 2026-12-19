@@ -6,7 +6,7 @@ Prism v4.9.2 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cu
 Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
 [![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
-[![401 tests passing](https://img.shields.io/badge/tests-401%20passing-171717.svg)](tests/)
+[![425 tests passing](https://img.shields.io/badge/tests-425%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
@@ -46,9 +46,9 @@ A **4-swimlane Gantt schedule**, a **sum-of-the-parts (SOTP) three-line table**,
 
 [![Two Institutional Equity Research slides showing a four-swimlane Gantt schedule and an editable SOTP table beside a football field valuation chart.](docs/assets/equity-deck-showcase.png)](docs/assets/equity-deck-showcase.png)
 
-| Lookup payload | Median cold lookup | v4.9.1 regression suite |
+| Lookup payload | Median cold lookup | v4.9.2 regression suite |
 |:---|:---|:---|
-| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **401 tests passing** |
+| **< 2 KiB** of JSON | **1.09 ms** in the v3.1 benchmark | **425 tests passing** |
 
 ## What's New in v4.6–v4.9.2
 
@@ -96,7 +96,7 @@ python3 skill/scripts/prism.py inspect out.pptx --brief brief.json --out-dir ins
 
 Pipe the `lookup` command to `wc -c` to check the payload size. The 1.09 ms median covers the first call to `prism.lookup()` in 25 fresh processes on v3.1, including catalog and brand YAML parsing.
 
-The v4.9.1 release regression was run with `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The privacy guard runs separately on tracked files.
+The v4.9.2 release regression was run with `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`. The privacy guard runs separately on tracked files.
 
 </details>
 

@@ -1054,6 +1054,7 @@ DOM_CLIPPING = r"""
 
 SVG_TEXT_OVERLAPS = """() => {
   const visible = e => e.checkVisibility({opacityProperty:true, visibilityProperty:true});
+  const positionedTspan = e => e.tagName.toLowerCase() === 'tspan' && (e.hasAttribute('x') || e.hasAttribute('y'));
   const textIndex = new Map([...document.querySelectorAll('svg text')].map((el, i) => [el, i]));
   const seenNodes = new Set();
   const seenPairs = new Set();
@@ -1079,18 +1080,26 @@ SVG_TEXT_OVERLAPS = """() => {
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const tr of range.getClientRects()) {
-        if (tr.width > 1 && tr.height > 1) frags.push({owner, ownerId, tr, txt});
+        if (tr.width > 1 && tr.height > 1) frags.push({owner, ownerId, parent, tr, txt});
       }
     }
     for (let i = 0; i < frags.length; i++) {
       for (let j = i + 1; j < frags.length; j++) {
         const a = frags[i], b = frags[j];
-        if (a.owner === b.owner) continue;
+        const sameOwner = a.owner === b.owner;
+        if (sameOwner && (a.parent === b.parent || !positionedTspan(a.parent) || !positionedTspan(b.parent))) continue;
         const dx = Math.min(a.tr.right, b.tr.right) - Math.max(a.tr.left, b.tr.left);
         const dy = Math.min(a.tr.bottom, b.tr.bottom) - Math.max(a.tr.top, b.tr.top);
         if (dx > 2 && dy > 2) {
-          const lo = Math.min(a.ownerId, b.ownerId), hi = Math.max(a.ownerId, b.ownerId);
-          const key = lo + ':' + hi;
+          let key;
+          if (sameOwner) {
+            const spans = [...a.owner.querySelectorAll('tspan')];
+            const ti = spans.indexOf(a.parent), tj = spans.indexOf(b.parent);
+            key = a.ownerId + ':t' + Math.min(ti, tj) + '-' + Math.max(ti, tj);
+          } else {
+            const lo = Math.min(a.ownerId, b.ownerId), hi = Math.max(a.ownerId, b.ownerId);
+            key = lo + ':' + hi;
+          }
           if (seenPairs.has(key)) continue;
           seenPairs.add(key);
           pairs.push({a: a.txt.slice(0, 60), b: b.txt.slice(0, 60), key});
@@ -1112,7 +1121,8 @@ STEP_ORDER_SCAN = r"""() => {
     const m = own.match(re);
     if (!m) continue;
     const isHeading = e.matches('h1,h2,h3,h4,h5,h6,[role=heading]');
-    if (!isHeading && [...own.slice(m[0].length).trim()].length > 24) continue;
+    const full = (e.textContent || '').trim();
+    if (!isHeading && [...full.replace(m[0], '').trim()].length > 24) continue;
     const r = e.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
     const raw = m[2] || m[3] || m[4];
@@ -1538,8 +1548,10 @@ def test_controls(page):
         quiet_since = start
         while True:
             now = time.monotonic()
-            if now >= deadline or (now - start >= 0.45 and now - quiet_since >= 0.15):
-                return
+            if now - start >= 0.45 and now - quiet_since >= 0.15:
+                return True
+            if now >= deadline:
+                return False
             remaining_ms = max(1, min(50, int((deadline - now) * 1000)))
             page.wait_for_timeout(remaining_ms)
             cur = page.evaluate(SNAPSHOT)
@@ -1562,7 +1574,7 @@ def test_controls(page):
                 post_interaction_overlaps.append([item["a"], item["b"], f"after:{target['label']}"])
 
     items = page.evaluate(scan)
-    groups, tested, dead, dead_indices, proven_live = set(), set(), [], set(), set()
+    groups, tested, dead, dead_indices, proven_live, unverified = set(), set(), [], set(), set(), set()
     resets = [item for item in items if item["reset"]]
     candidates = {i["idx"] for i in items if not i["reset"] and not i["active"]}
     initial = {r["idx"]: controls.nth(r["idx"]).evaluate(RESET_STATE) for r in resets}
@@ -1591,22 +1603,31 @@ def test_controls(page):
                      and not p["reset"] and p["idx"] not in dead_indices]
             peers.sort(key=lambda p: p["idx"] not in proven_live)
             switched = False
+            peer_error = False
+            settled = True
             for peer in peers:
                 peer_before = page.evaluate(SNAPSHOT)
                 try:
                     operate(peer)
                 except BrowserError:
+                    peer_error = True
                     continue
                 if wait_change(peer_before):
-                    settle()
+                    settled = settle()
                     proven_live.add(peer["idx"])
                     tested.add(peer["idx"])
                     check_post_overlaps(peer)
                     switched = True
                     break
             if not switched:
-                dead.append(item["group"])
-                dead_indices.add(item["idx"])
+                if peer_error:
+                    unverified.add(item["idx"])
+                else:
+                    dead.append(item["group"])
+                    dead_indices.add(item["idx"])
+                continue
+            if not settled:
+                unverified.add(item["idx"])
                 continue
             retry_before = page.evaluate(SNAPSHOT)
             try:
@@ -1645,8 +1666,11 @@ def test_controls(page):
             continue
         settle()
         check_post_overlaps(reset)
-    return dict(control_groups=len(groups), dead_controls=len(dead), dead_groups=list(dict.fromkeys(dead)),
-                post_interaction_overlaps=post_interaction_overlaps)
+    result = dict(control_groups=len(groups), dead_controls=len(dead), dead_groups=list(dict.fromkeys(dead)),
+                  post_interaction_overlaps=post_interaction_overlaps)
+    if unverified:
+        result["unverified_controls"] = len(unverified)
+    return result
 
 def visible_anchor_count(image, samples):
     """Match the foreground inside its rendered box and test contrast against nearby painted pixels."""
@@ -2181,7 +2205,7 @@ def coverage(visible, facts, notes="", regions=None):
         if not core:
             return []
         snippets = []
-        for m in re.finditer(r"(?<![\d.])" + re.escape(core) + r"(?!\d|\.\d)", text):
+        for m in re.finditer(r"(?<!\d)(?<!\d[.,])" + re.escape(core) + r"(?![.,]?\d)", text):
             start, end = max(0, m.start() - 12), min(len(text), m.end() + 12)
             snippets.append(text[start:end].replace("\n", " "))
             if len(snippets) >= 2:
@@ -2285,6 +2309,8 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
             live = dict(passed=True, applicable=False, reason=f"Controls are not operated in {medium} media")
         else:
             live = {k:d[k] for k in ("control_groups","dead_controls","dead_groups")}
+            if "unverified_controls" in d:
+                live["unverified_controls"] = d["unverified_controls"]
             live["passed"] = not d["dead_controls"]
         telemetry = {k:d[k] for k in ("ui_color_shares","ui_accent_share","neutral_share","bordered_container_count")}
     else:

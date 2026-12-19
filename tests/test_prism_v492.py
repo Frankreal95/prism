@@ -411,17 +411,28 @@ def test_r3_step_order_ignores_scroll_position(tmp_path):
 # G1-G7: round-4 fixes
 # =============================================================================
 
-def test_no_duplicate_test_function_names():
+def _duplicate_test_names(tests_root):
     duplicates = []
-    for path in sorted((ROOT / "tests").glob("test_*.py")):
+    for path in sorted(tests_root.rglob("test_*.py")):
+        rel = path.relative_to(tests_root)
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        seen = set()
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-                if node.name in seen:
-                    duplicates.append(f"{path.name}: {node.name}")
-                seen.add(node.name)
-    assert not duplicates, f"Duplicate module-level test functions: {', '.join(duplicates)}"
+        scopes = [(str(rel), tree.body)]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                scopes.append((f"{rel}::{node.name}", node.body))
+        for scope, body in scopes:
+            seen = set()
+            for item in body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test_"):
+                    if item.name in seen:
+                        duplicates.append(f"{scope}: {item.name}")
+                    seen.add(item.name)
+    return duplicates
+
+
+def test_no_duplicate_test_function_names():
+    duplicates = _duplicate_test_names(ROOT / "tests")
+    assert not duplicates, f"Duplicate test functions: {', '.join(duplicates)}"
 
 
 def test_g2_svg_text_fragments_tspan_nesting_and_identity_dedup(tmp_path):
@@ -658,3 +669,148 @@ def test_g7_swatch_displays_vivid_warnings():
     assert huechips and all("var(--p-c1-vivid)" in block for block in huechips), huechips
     for warning in result["palette_warnings"]:
         assert html_lib.escape(warning) in swatch, warning
+
+
+# =============================================================================
+# R6: round-6 fixes
+# =============================================================================
+
+def test_r6_unsettled_peer_marks_original_unverified(tmp_path):
+    page = tmp_path / "liveness_unsettled_peer.html"
+    page.write_text(
+        """<!doctype html><html><head><meta charset="utf-8"></head><body>
+        <div role="tablist">
+          <button id="a" type="button" role="tab">甲</button>
+          <button id="b" type="button" role="tab">乙</button>
+        </div>
+        <output id="out">初始</output>
+        <script>
+          document.getElementById('b').addEventListener('click', () => {
+            const out = document.getElementById('out');
+            const started = Date.now();
+            let tick = 0;
+            out.textContent = 'tick-' + (++tick);
+            const timer = setInterval(() => {
+              out.textContent = 'tick-' + (++tick);
+              if (Date.now() - started >= 2500) clearInterval(timer);
+            }, 50);
+          });
+        </script></body></html>""",
+        encoding="utf-8",
+    )
+    live = prism.verify(page, medium="live")["boundary_checks"]["editability_or_liveness"]
+    assert live.get("unverified_controls", 0) >= 1 or live["dead_controls"] >= 1, live
+    if live["dead_controls"] == 0:
+        assert live["passed"] is True, live
+
+
+def test_r6_peer_browser_error_marks_original_unverified(tmp_path):
+    page = tmp_path / "liveness_peer_error.html"
+    page.write_text(
+        """<!doctype html><html><head><meta charset="utf-8"></head><body>
+        <div role="tablist">
+          <button id="a" type="button" role="tab">甲</button>
+          <span style="position:relative;display:inline-block">
+            <button id="b" type="button" role="tab">乙</button>
+            <span style="position:absolute;inset:0;background:transparent"></span>
+          </span>
+        </div>
+        <output id="out">初始</output>
+        <script>
+          document.getElementById('b').addEventListener('click', () => {
+            document.getElementById('out').textContent = '已切换';
+          });
+        </script></body></html>""",
+        encoding="utf-8",
+    )
+    live = prism.verify(page, medium="live")["boundary_checks"]["editability_or_liveness"]
+    assert live.get("unverified_controls") == 1 and live["dead_controls"] == 1, live
+
+
+def test_r6_near_miss_excludes_comma_separated_numbers():
+    before = prism.coverage("内部编号 1,233", [{"id": "t", "value": "−233 °C"}])
+    assert before["passed"] is False and "near_misses" not in before, before
+
+    after = prism.coverage("年度预算 233,000 元", [{"id": "t", "value": "−233 °C"}])
+    assert after["passed"] is False and "near_misses" not in after, after
+
+    zh_comma = prism.coverage("温度为 233，较高", [{"id": "t", "value": "−233 °C"}])
+    assert zh_comma["passed"] is False and "t" in zh_comma.get("near_misses", {}), zh_comma
+    assert any("233" in s for s in zh_comma["near_misses"]["t"]), zh_comma["near_misses"]
+
+
+def test_r6_step_order_uses_full_text_length(tmp_path):
+    page = tmp_path / "steps_full_text.html"
+    page.write_text(
+        """<!doctype html><html><head><meta charset="utf-8"><style>
+        body{margin:0;padding:40px;background:#FFFFFF;color:#111827;font-family:sans-serif}
+        .tall{height:1050px}
+        </style></head><body>
+          <p>第三步<em>完成后才能导出结果，请先检查每一项数据是否完整且口径一致。</em></p>
+          <div class="tall"></div>
+          <h2>第一步：准备数据</h2>
+          <h2>第二步：核对口径</h2>
+          <h2>第三步：生成结论</h2>
+        </body></html>""",
+        encoding="utf-8",
+    )
+    rep = prism.diagnose(page, {"medium": "static"}, viewports=[(1512, 982)])
+    assert "D-step-order" not in ids(rep), rep["findings"]
+
+
+def test_r6_svg_text_overlap_positioned_sibling_tspans(tmp_path):
+    overlap = tmp_path / "svg_tspan_overlap.html"
+    overlap.write_text(
+        """<!doctype html><html><head><meta charset="utf-8"><style>
+        body{margin:0;padding:32px;background:#FFFFFF;color:#111827;font-family:sans-serif}
+        </style></head><body><h1>Positioned Tspan</h1>
+        <svg width="420" height="120" viewBox="0 0 420 120">
+          <text font-size="20" fill="#111827"><tspan x="20" y="40">地球</tspan><tspan x="20" y="40">土星</tspan></text>
+        </svg></body></html>""",
+        encoding="utf-8",
+    )
+    rep_bad = prism.diagnose(overlap, {"medium": "static"}, viewports=[(1440, 900)])
+    geom_bad = rep_bad["boundary_checks"]["geometry_integrity"]
+    assert not geom_bad["passed"] and "B-geometry" in ids(rep_bad), geom_bad
+    matches = [p for p in geom_bad["overlaps"] if {"地球", "土星"} <= set(p[:2])]
+    assert len(matches) == 1, geom_bad["overlaps"]
+
+    clean = tmp_path / "svg_tspan_inline.html"
+    clean.write_text(
+        """<!doctype html><html><head><meta charset="utf-8"><style>
+        body{margin:0;padding:32px;background:#FFFFFF;color:#111827;font-family:sans-serif}
+        </style></head><body><h1>Inline Tspan</h1>
+        <svg width="420" height="120" viewBox="0 0 420 120">
+          <text x="20" y="40" font-size="20" fill="#111827">地球<tspan>土星</tspan></text>
+        </svg></body></html>""",
+        encoding="utf-8",
+    )
+    rep_clean = prism.diagnose(clean, {"medium": "static"}, viewports=[(1440, 900)])
+    geom_clean = rep_clean["boundary_checks"]["geometry_integrity"]
+    assert geom_clean["passed"] and geom_clean["overlaps"] == [], geom_clean
+
+
+def test_r6_duplicate_guard_scans_subdirs_and_classes(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "test_mod_dup.py").write_text(
+        "def test_dup(): pass\n\ndef test_dup(): pass\n",
+        encoding="utf-8",
+    )
+    (sub / "test_cls_dup.py").write_text(
+        "class TestA:\n    def test_same(self): pass\n    def test_same(self): pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "test_ok.py").write_text(
+        "class TestA:\n    def test_same(self): pass\n\nclass TestB:\n    def test_same(self): pass\n",
+        encoding="utf-8",
+    )
+    (sub / "test_ok.py").write_text(
+        "def test_same(): pass\n",
+        encoding="utf-8",
+    )
+    dups = _duplicate_test_names(tmp_path)
+    assert dups == [
+        "sub/test_cls_dup.py::TestA: test_same",
+        "sub/test_mod_dup.py: test_dup",
+    ], dups

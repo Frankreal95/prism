@@ -6,7 +6,7 @@ Prism v4.9.2 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
 
 [![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
-[![401 项测试通过](https://img.shields.io/badge/tests-401%20passing-171717.svg)](tests/)
+[![425 项测试通过](https://img.shields.io/badge/tests-425%20passing-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
@@ -46,9 +46,9 @@ Prism v4.9.2 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 
 [![两页机构股票研究幻灯片，分别为四泳道甘特排期、并列展示的 SOTP 三线表与橄榄球场估值图。](docs/assets/equity-deck-showcase.png)](docs/assets/equity-deck-showcase.png)
 
-| 单次检索输出 | 冷检索中位数 | v4.9.1 发布回归 |
+| 单次检索输出 | 冷检索中位数 | v4.9.2 发布回归 |
 |:---|:---|:---|
-| **< 2 KiB** JSON | **1.09 ms**（v3.1 基准） | **401 项测试通过** |
+| **< 2 KiB** JSON | **1.09 ms**（v3.1 基准） | **425 项测试通过** |
 
 ## v4.6–v4.9.2 有什么新变化
 
@@ -96,7 +96,7 @@ python3 skill/scripts/prism.py inspect out.pptx --brief brief.json --out-dir ins
 
 在 `lookup` 命令后接 `| wc -c` 可测输出大小。1.09 ms 是 v3.1 在 25 个新进程中首次调用 `prism.lookup()` 的中位数，计入目录与品牌 YAML 解析。
 
-v4.9.1 发布回归使用 `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`。隐私守卫单独扫描 Git 已跟踪文件。
+v4.9.2 发布回归使用 `python3 -m pytest -q -k 'not test_privacy_guard_no_private_terms_emails_or_home_paths'`。隐私守卫单独扫描 Git 已跟踪文件。
 
 </details>
 
