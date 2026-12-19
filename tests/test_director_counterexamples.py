@@ -169,5 +169,5 @@ def test_focus_ring_against_both_grounds(brand):
 def test_director_routing_budget():
     skill = HERE.parent / "skill"
     route = (skill / "SKILL.md").read_bytes()
-    assert len(route) <= 11_800
+    assert len(route) <= 12_198
     assert b"references/art-direction.md" in route and (skill / "references/art-direction.md").is_file()

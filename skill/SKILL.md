@@ -5,7 +5,7 @@ description: >-
   棱镜设计引擎。按材料与受众设计可编辑 PPT、交互 HTML、海报、交互仪器与动效，配色、像素体检、场景诊断与独立盲审。触发：升级 PPT 质感、框架级 HTML、bolder、quieter、distill、recast、recolor、adapt。
 ---
 
-# Prism（棱镜）v4.9 · Amplifier, Never a Cage
+# Prism（棱镜）v5.0 · Amplifier, Never a Cage
 
 八项硬边界见 Node 4。按用户要求、品牌、读者任务与媒介取舍。融合、重构或推翻透镜须写理由。
 
@@ -20,6 +20,7 @@ description: >-
 | **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做 |
 | **R 只读审片** | 体检、评审 | `diagnose` 后实看同查询 HTML 首屏与中段（40%）截图，查吸顶、文字、面板下沿再 `inspect` |
 | **E 原位升维** | 结构化 PPTX/HTML，`baseline_triage.recommended_track == "elevate_in_place"` 或已有空间流/泳道/语义色 | Render-First 渲原页 PNG 实看再规划。原位改 `Presentation(src.pptx)` 或 DOM。**保空间拓扑、泳道流向、密度与语义色，重塑层次、页眉、色板、组件。禁空白重建、拆骨、换皮。** |
+| **C Launch** | 明确要求滚动叙事、逐幕产品揭示 | 按[分镜](references/launch.md)先锁舞台、幕序与素材包再构建；逐幕安检和盲审。普通网页、研报、仪器不触发 |
 
 精修动词：`bolder`（放大反差）、`quieter`（收敛装饰）、`distill`（减字删框）、`recast`（换主角形态）、`recolor <A|B|C>`（只换 `--p-*`）、`adapt <social|print>`（导出社媒 PNG/打印 PDF）。
 

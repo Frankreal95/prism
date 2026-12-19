@@ -33,6 +33,16 @@ def companion(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+@lru_cache
+def load_lib(name):
+    """Lazily load a prism_lib module in standalone, repo-import, or wheel mode."""
+    if __package__:
+        return importlib.import_module(f"{__package__}.prism_lib.{name}")
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    return importlib.import_module(f"prism_lib.{name}")
 # Snapshot the small local catalog once. Ranking never touches disk or a browser.
 CATALOG = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "cards").glob("*.jsonl")}
 BRANDS = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "brands").glob("*.yaml")}
@@ -216,6 +226,16 @@ def read_brief(path):
                 raise ValueError(f"--brief {name}={value!r} disagrees with the {len(hues)} roles in palette.hues")
         palette_k = len(hues)
     normalised = {"palette_k": palette_k} if palette_k else {}
+    if "experience" in brief:
+        experience = brief["experience"]
+        if not isinstance(experience, dict):
+            raise ValueError("--brief experience must be a JSON object")
+        exp_profile = experience.get("profile")
+        if not isinstance(exp_profile, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", exp_profile.strip()):
+            raise ValueError("--brief experience.profile requires a valid nonempty identifier")
+        exp_storyboard = experience.get("storyboard")
+        if not isinstance(exp_storyboard, str) or not exp_storyboard.strip():
+            raise ValueError("--brief experience.storyboard requires a nonempty path string")
     required = fact_list(brief.get("facts", []))
     if "fact_tuples" in brief:
         required.extend(fact_list({"fact_tuples": brief["fact_tuples"]}))
@@ -2520,9 +2540,80 @@ def copy_hygiene(runs, titles, mapping):
     return [*repeats, *mismatches.values()]
 
 
+def _resolve_storyboard_path(storyboard, brief, brief_dir=None):
+    """Priority: CLI --storyboard > brief.experience.storyboard (relative to brief.json dir) > None."""
+    if storyboard is not None:
+        return Path(storyboard)
+    experience = (brief or {}).get("experience")
+    if isinstance(experience, dict):
+        raw_sb = experience.get("storyboard")
+        if isinstance(raw_sb, str) and raw_sb.strip():
+            candidate = Path(raw_sb.strip())
+            if not candidate.is_absolute() and brief_dir is not None:
+                return Path(brief_dir) / candidate
+            return candidate
+    return None
+
+
 def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None,
-             query="", locale_currency=None):
+             query="", locale_currency=None, storyboard=None, story_lock=None, brief_dir=None):
     """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
+    sb_path = _resolve_storyboard_path(storyboard, brief, brief_dir=brief_dir)
+    if story_lock is not None and sb_path is None:
+        raise ValueError("--story-lock requires --storyboard or brief.experience.storyboard")
+    story_summary = None
+    if sb_path is not None:
+        sb_mod = load_lib("storyboard")
+        sb_check = sb_mod.check_storyboard(sb_path, assets_path=assets)
+        if not sb_check["all_passed"]:
+            return {
+                "all_passed": False,
+                "axes": axes,
+                "boundary_checks": {},
+                "findings": [],
+                "waived": [],
+                "omitted": [],
+                "story": {
+                    "profile": sb_check["profile"],
+                    "contract_status": "invalid",
+                    "driver": sb_check["driver"],
+                    "act_ids": sb_check["act_ids"],
+                    "errors": sb_check["errors"],
+                    "advisories": sb_check["advisories"],
+                },
+            }
+        contract_status = "unlocked"
+        if story_lock is not None:
+            sb_data = json.loads(sb_path.read_text(encoding="utf-8-sig"))
+            lock_data = json.loads(Path(story_lock).read_text(encoding="utf-8-sig"))
+            assets_bundle = sb_mod.read_assets_bundle(assets) if assets is not None else None
+            lock_result = sb_mod.verify_lock(sb_data, lock_data, assets_data=assets_bundle)
+            if lock_result["status"] == "contract_changed":
+                return {
+                    "all_passed": False,
+                    "axes": axes,
+                    "boundary_checks": {},
+                    "findings": [],
+                    "waived": [],
+                    "omitted": [],
+                    "story": {
+                        "profile": sb_check["profile"],
+                        "contract_status": "contract_changed",
+                        "driver": sb_check["driver"],
+                        "act_ids": sb_check["act_ids"],
+                        "changed": lock_result["changed"],
+                        "action": lock_result["action"],
+                        "advisories": sb_check["advisories"],
+                    },
+                }
+            contract_status = lock_result["status"]
+        story_summary = {
+            "profile": sb_check["profile"],
+            "contract_status": contract_status,
+            "driver": sb_check["driver"],
+            "act_ids": sb_check["act_ids"],
+            "advisories": sb_check["advisories"],
+        }
     known = {d["id"] for d in causal()["diagnostics"]} | SAFETY_RULES.keys() | REFLEX_RULES.keys()
     waived, reflex_reasons = [], {}
     for item in waive:
@@ -2600,6 +2691,8 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
               "findings": findings, "waived": waived, "omitted": []}
     if path.suffix.lower() == ".pptx":
         result["baseline_triage"] = compute_baseline_triage(raw)
+    if story_summary is not None:
+        result["story"] = story_summary
     return result
 
 
@@ -2732,10 +2825,11 @@ def refuse_aliased_outputs(args):
     files = [(flag, getattr(args, attr, None)) for flag, attr in
              (("path", "path"), ("--brief", "brief"), ("--facts", "facts"), ("--assets", "assets"),
               ("--scores", "scores"), ("--from", "from_path"), ("--swatch", "swatch"),
-              ("--grid", "grid"), ("--out", "out"))]
+              ("--grid", "grid"), ("--out", "out"), ("--lock", "lock"),
+              ("--storyboard", "storyboard"), ("--story-lock", "story_lock"))]
     files = [(flag, Path(value)) for flag, value in files
              if value is not None and not (isinstance(value, str) and value.strip().lower().startswith(("http://", "https://")))]
-    outputs = {"--swatch", "--out", "--grid"}
+    outputs = {"--swatch", "--out", "--grid", "--lock"}
     for i, (flag_a, a) in enumerate(files):
         for flag_b, b in files[i + 1:]:
             if not {flag_a, flag_b} & outputs:
@@ -2771,6 +2865,13 @@ def main(argv=None):
     review.add_argument("--medium", choices=AXES["medium"], help="delivery medium for rendering")
     review.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
                         help="HTML viewport size(s) for rendering")
+    sb_parser = subs.add_parser("storyboard", help="Validate and lock a pre-build storyboard contract")
+    sb_subs = sb_parser.add_subparsers(dest="storyboard_action", required=True)
+    sb_check = sb_subs.add_parser("check", help="Check a storyboard JSON contract and optionally write a workflow lock")
+    sb_check.add_argument("path", type=Path)
+    sb_check.add_argument("--assets", type=Path, metavar="FILE", help="Optional assets.json manifest for reference and ground checks")
+    sb_check.add_argument("--lock", type=Path, metavar="FILE", help="Write a workflow lock file when all hard checks pass")
+    sb_check.add_argument("--out", type=Path, metavar="FILE", help="Write JSON result to file instead of stdout")
     for name in ("deconstruct", "extract-ir", "verify", "lookup", "diagnose"):
         sub = subs.add_parser(name)
         if name == "lookup":
@@ -2806,6 +2907,8 @@ def main(argv=None):
             sub.add_argument("--locale-currency", metavar="LOCALE:TOKEN[/TOKEN],...",
                              help="Check HTML currency labels when the title or primary heading names one locale")
             sub.add_argument("--assets", type=Path, metavar="FILE", help="Check image provenance, captions and rendered text-over-image contrast")
+            sub.add_argument("--storyboard", type=Path, metavar="FILE", help="Optional storyboard contract to validate before diagnosing")
+            sub.add_argument("--story-lock", type=Path, metavar="FILE", help="Optional workflow lock file to check against the storyboard")
         if name in ("verify", "lookup", "diagnose"):
             sub.add_argument("--medium", choices=AXES["medium"], help="delivery medium")
     args = parser.parse_args(argv)
@@ -2857,9 +2960,13 @@ def main(argv=None):
                                  args.track or brief_track(brief), unknowns=brief.get("unknowns") if brief else None)
         elif args.action == "lookup":
             result = lookup(args.surface, args.intent, args.flags, args.brand, args.track)
+        elif args.action == "storyboard":
+            result = load_lib("storyboard").run(args)
         elif args.action == "diagnose":
+            brief_dir = args.brief.resolve().parent if args.brief else None
             result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
-                              query=args.query, locale_currency=args.locale_currency)
+                              query=args.query, locale_currency=args.locale_currency,
+                              storyboard=args.storyboard, story_lock=args.story_lock, brief_dir=brief_dir)
         elif args.action == "verify":
             result = verify(args.path, args.facts, args.brand, args.medium, args.viewports, query=args.query)
         elif args.action == "extract-ir":
@@ -2875,6 +2982,10 @@ def main(argv=None):
             print(output)
     except (OSError, ImportError, ValueError, KeyError, BadZipFile, re.error) as exc:
         parser.exit(2, f"prism: {exc}\n")
+    if args.action == "storyboard":
+        return 0 if result["all_passed"] else 2
+    if args.action == "diagnose" and result.get("story", {}).get("contract_status") in ("invalid", "contract_changed"):
+        return 2
     return int(args.action in ("verify", "diagnose") and not result["all_passed"])
 
 if __name__ == "__main__":

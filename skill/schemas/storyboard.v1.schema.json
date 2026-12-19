@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prism-design.local/schemas/storyboard.v1.schema.json",
+  "title": "Prism Storyboard Contract v1",
+  "description": "Pre-build narrative contract locking stage polarity, act sequence, heroes, transition verbs, and asset references without prescribing templates or animation timelines.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "profile",
+    "driver",
+    "stage",
+    "acts"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "profile": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": "launch",
+      "description": "Narrative experience profile identifier (recommended default: 'launch')."
+    },
+    "driver": {
+      "type": "string",
+      "enum": [
+        "native-scroll",
+        "static"
+      ]
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "root",
+        "pin",
+        "ground",
+        "polarity"
+      ],
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "pin": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "ground": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "polarity": {
+          "type": "string",
+          "enum": [
+            "dark",
+            "light"
+          ]
+        },
+        "forbidden_polarity_flips": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "acts": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "end",
+          "hero",
+          "intent",
+          "enter"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Unique project-defined act identifier. Not constrained to any template enum."
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "description": "Strictly increasing cumulative progress end in (0, 1]; final act must end at 1.0."
+          },
+          "hero": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "intent": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "enter": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Semantic transition action verb, never an animation timeline object."
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        }
+      }
+    },
+    "continuity": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "reduced_motion": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "driver": {
+            "const": "native-scroll"
+          }
+        },
+        "required": [
+          "driver"
+        ]
+      },
+      "then": {
+        "required": [
+          "reduced_motion"
+        ]
+      }
+    }
+  ]
+}
