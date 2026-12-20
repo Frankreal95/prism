@@ -1,6 +1,4 @@
-/* Prism zero-dependency scroll stage physics runtime.
- * Native scrollY drives target q in [0,1]; frame-rate-independent exponential
- * damping drives visual progress p in [0,1] via --p. Never intercepts wheel. */
+// Native scroll target q drives damped --p. Never intercepts wheel.
 
 export const clamp01 = x => Math.max(0, Math.min(1, x));
 
@@ -8,27 +6,34 @@ export const phase = (p, a, b) => (b === a ? (p >= b ? 1 : 0) : clamp01((p - a) 
 
 export const smooth = x => (x = clamp01(x), x * x * (3 - 2 * x));
 
-// Hand-off window per boundary = transitions span or end±0.04. active = sole interaction owner; v = opacity.
+// Clip overlapping hand-offs at the midpoint between act boundaries.
 export function actTimeline(p, acts, transitions = []) {
-  const n = acts.length;
-  const win = acts.slice(0, -1).map((a, i) => {
-    const t = transitions.find(x => x.from === a.id && x.to === acts[i + 1].id);
-    return t ? t.span : [Math.max(0, a.end - 0.04), Math.min(1, a.end + 0.04)];
-  });
-  return acts.map((a, i) => {
-    const s = i ? acts[i - 1].end : 0;
+  const win = [], n = acts.length;
+  for (let i = 0; i < n - 1; i++) {
+    const {id, end} = acts[i], prev = win[i - 1];
+    const t = transitions.find(x => x.from === id && x.to === acts[i + 1].id);
+    let [lo, hi] = t?.span ?? [clamp01(end - .04), clamp01(end + .04)];
+    if (prev && prev[1] > lo) {
+      const mid = (acts[i - 1].end + end) / 2;
+      prev[1] = Math.min(prev[1], mid);
+      lo = Math.max(lo, mid);
+    }
+    win.push([lo, hi]);
+  }
+  const on = w => w && p > w[0] && p < w[1];
+  return acts.map(({id, end}, i) => {
+    const s = acts[i - 1]?.end ?? 0;
     const w0 = win[i - 1], w1 = win[i];
-    const inP = w0 ? smooth(phase(p, w0[0], w0[1])) : 1;
-    const outP = w1 ? smooth(phase(p, w1[0], w1[1])) : 0;
-    const on = w => w && p > w[0] && p < w[1];
+    const inP = w0 ? smooth(phase(p, ...w0)) : 1;
+    const outP = w1 ? smooth(phase(p, ...w1)) : 0;
     return {
-      id: a.id,
-      active: p >= s && (p < a.end || i === n - 1),
+      id,
+      active: p >= s && (p < end || i === n - 1),
       transitioning: !!(on(w0) || on(w1)),
       inProgress: inP,
-      holdProgress: phase(p, w0 ? w0[1] : s, w1 ? w1[0] : a.end),
+      holdProgress: phase(p, w0?.[1] ?? s, w1?.[0] ?? end),
       outProgress: outP,
-      t: phase(p, s, a.end),
+      t: phase(p, s, end),
       v: inP * (1 - outP),
     };
   });

@@ -18,8 +18,7 @@ POLARITY_DARK_MAX_L = 0.35
 POLARITY_LIGHT_MIN_L = 0.75
 POLARITY_MIN_DELTA_L = 0.40
 
-HARD_CUT_PARTIAL_LO = 0.05
-HARD_CUT_PARTIAL_HI = 0.95
+HARD_CUT_VISIBILITY = 0.05
 
 STICKY_TOP_TOL_PX = 4.0
 OCCLUSION_MIN_OVERLAP = 0.25
@@ -767,17 +766,27 @@ def _act_opacity_map(snap):
     return {str(r.get("id")): float(r.get("opacity") or 0.0) for r in rows}
 
 
+def _visible_carriers(snap):
+    vw, vh = getattr(snap, "viewport", None) or (1440, 900)
+    viewport = (0, 0, vw, vh)
+    return {
+        c["carrier"] for c in snap.carrier_boxes
+        if c.get("carrier") and (c.get("opacity") or 0) > HARD_CUT_VISIBILITY
+        and len(c.get("rect") or ()) == 4 and _rect_overlap_area(c["rect"], viewport) > 0
+    }
+
+
 def check_hard_cut(probe_result, storyboard):
     """Flag boundaries where visible acts swap with no overlapping frame (D-hard-cut, major).
 
-    A boundary passes when any sampled frame inside its window shows a partially visible act
-    (0.05 < opacity < 0.95) or both acts above 0.05, when a [data-carrier] stays visible across the
-    window, or when the storyboard declares device='cut'. Too few samples -> no finding (unverified).
+    A boundary passes if both acts exceed 0.05 opacity in the same frame, a named carrier
+    stays visible on screen throughout the window, or the storyboard declares device='cut'.
+    Too few samples -> no finding (unverified).
     """
     if not isinstance(storyboard, dict) or probe_result.mode != "storyboard":
         return []
     findings = []
-    lo_t, hi_t = HARD_CUT_PARTIAL_LO, HARD_CUT_PARTIAL_HI
+    threshold = HARD_CUT_VISIBILITY
     for window in _transition_windows(storyboard):
         if window["device"] == "cut":
             continue
@@ -795,20 +804,13 @@ def check_hard_cut(probe_result, storyboard):
             states.append((snap, ops[src], ops[dst]))
         if len(states) < 2:
             continue
-        overlap = any(
-            lo_t < a < hi_t or lo_t < b < hi_t or (a > lo_t and b > lo_t) for _, a, b in states
-        )
-        if overlap:
+        if any(a > threshold and b > threshold for _, a, b in states):
             continue
-        src_only = [i for i, (_, a, b) in enumerate(states) if a >= hi_t and b <= lo_t]
-        dst_only = [i for i, (_, a, b) in enumerate(states) if b >= hi_t and a <= lo_t]
+        src_only = [i for i, (_, a, b) in enumerate(states) if a > threshold and b <= threshold]
+        dst_only = [i for i, (_, a, b) in enumerate(states) if b > threshold and a <= threshold]
         if not src_only or not dst_only or min(src_only) > max(dst_only):
             continue
-        carriers = None
-        for snap, _, _ in states:
-            names = {c.get("carrier") for c in snap.carrier_boxes if (c.get("opacity") or 0) > lo_t and c.get("carrier")}
-            carriers = names if carriers is None else carriers & names
-        if carriers:
+        if set.intersection(*(_visible_carriers(snap) for snap in frames)):
             continue
         last_src = states[max(i for i in src_only if i < max(dst_only))][0].requested_progress
         first_dst = states[min(i for i in dst_only if i > min(src_only))][0].requested_progress

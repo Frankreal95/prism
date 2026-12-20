@@ -321,6 +321,31 @@ def test_act_timeline_and_carry_in_chromium(tmp_path):
     assert (cc["x"], cc["y"], cc["scaleX"]) == (20, 20, 2)
 
 
+def test_act_timeline_short_act_clips_overlapping_windows():
+    from playwright.sync_api import sync_playwright
+    import prism
+
+    with sync_playwright() as pw:
+        browser = prism.launch_chromium(pw)
+        try:
+            page = browser.new_page()
+            page.add_script_tag(content=_runtime_inline())
+            results = page.evaluate("""() => {
+              const acts = [{id:'A', end:0.4}, {id:'B', end:0.45}, {id:'C', end:1}];
+              const spans = [{from:'A', to:'B', span:[0.35, 0.49]}, {from:'B', to:'C', span:[0.4, 0.55]}];
+              const points = [0.41, 0.425, 0.44];
+              return [points.map(p => actTimeline(p, acts)), points.map(p => actTimeline(p, acts, spans))];
+            }""")
+        finally:
+            browser.close()
+    for frames in results:
+        moving = [[s["id"] for s in frame if s["transitioning"]] for frame in frames]
+        assert all(len(pair) <= 2 for pair in moving), moving
+        assert moving[0] == ["A", "B"] and moving[-1] == ["B", "C"]
+        hold = [frame[1]["holdProgress"] for frame in frames]
+        assert hold == sorted(hold), hold
+
+
 def test_motion_css_transitioning_overlaps_visibility_but_not_interaction(tmp_path):
     from playwright.sync_api import sync_playwright
     import prism
@@ -380,8 +405,8 @@ def test_overlap_positive_fixture_passes_without_hard_cut(tmp_path):
     assert rep["story"]["settled_samples"] == rep["story"]["planned_samples"]
 
 
-def test_declared_cut_with_why_and_persistent_carrier_not_flagged():
-    from prism_lib.launch_checks import check_hard_cut
+@pytest.fixture
+def boundary_samples():
     from prism_lib.stage_probe import ProbeResult, StageSnapshot
 
     def snap(p, a_op, b_op, carriers=()):
@@ -399,6 +424,13 @@ def test_declared_cut_with_why_and_persistent_carrier_not_flagged():
                            ambient_probes=(), combined_ambient_probe=None, unsettled=(), reached_acts=(),
                            over_budget=False, mode="storyboard")
 
+    return snap, probe
+
+
+def test_declared_cut_with_why_and_persistent_carrier_not_flagged(boundary_samples):
+    from prism_lib.launch_checks import check_hard_cut
+
+    snap, probe = boundary_samples
     hard = probe([snap(0.3, 1, 0), snap(0.34, 1, 0), snap(0.37, 0, 1)])
     assert [f["boundary"] for f in check_hard_cut(hard, _storyboard())] == ["intro->detail"]
 
@@ -412,6 +444,25 @@ def test_declared_cut_with_why_and_persistent_carrier_not_flagged():
 
     partial = probe([snap(0.3, 1, 0), snap(0.34, 0.6, 0.4), snap(0.37, 0, 1)])
     assert check_hard_cut(partial, _storyboard()) == []
+
+
+def test_hard_cut_rejects_persistent_offscreen_carrier(boundary_samples):
+    from prism_lib.launch_checks import check_hard_cut
+
+    snap, probe = boundary_samples
+    logo = [{"carrier": "logo", "opacity": 1.0, "rect": [-500, -50, -490, -40]}]
+    hard = probe([snap(0.32, 1, 0, logo), snap(0.34, 1, 0, logo), snap(0.36, 0, 1, logo)])
+    assert [(f["id"], f["boundary"]) for f in check_hard_cut(hard, _storyboard())] == [
+        ("D-hard-cut", "intro->detail")]
+
+
+def test_hard_cut_rejects_single_sided_partial_opacity(boundary_samples):
+    from prism_lib.launch_checks import check_hard_cut
+
+    snap, probe = boundary_samples
+    hard = probe([snap(0.32, 1, 0), snap(0.34, 0.0, 0.94), snap(0.36, 0, 1)])
+    assert [(f["id"], f["boundary"]) for f in check_hard_cut(hard, _storyboard())] == [
+        ("D-hard-cut", "intro->detail")]
 
 
 # ------------------------------------------------------------ 4. D-gradient-chrome zero-delta
