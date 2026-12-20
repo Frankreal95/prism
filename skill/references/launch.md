@@ -89,7 +89,7 @@ prism.py diagnose out.html \
 
 ## 7. 分镜盲审
 
-除首屏外，按 `act_ids` 逐幕并对照 `transitions/*.png` 边界胶片条确认：主角是否清晰、相邻幕是否有真实叙事推进、光源与材质是否连续、文字是否压住主体或发生极性跳变。使用 `inspect` 记录观察、页格与 `preserve` 项；未通过时保留有效辨识度做法再返工。
+看首屏，按 `act_ids` 逐幕对照 `transitions/*.png` 边界胶片条，核对主角、叙事推进、光源与材质连续性、文字遮挡及极性跳变。按[导演卡](../cards/jobs-director.md)执行三问一票否决，任一答“否”禁止 ship。用 `inspect` 记录观察、页格与 `preserve` 项，返工时保留有效的辨识度做法。
 
 ## 8. 失败时降级
 

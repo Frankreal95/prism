@@ -50,7 +50,7 @@ prism.py adapt <social|print> out.html --out out.png [--size 1080x1440] [--grays
 
 复杂 0→1、buy-side 或 `Operate` 先用 Forge 脚本复算，分长期与近端赔率，将 `facts`、`unknowns`、Kill-Switches（`kill_switches`）锁进 `brief.json`。
 
-按读者动作定顺序、同屏依据与交互，再检索（**可零透镜**）。定量标题须有依据。
+用[导演卡](cards/jobs-director.md)提炼主张、比选创意、做减法。按读者动作定顺序、同屏依据与交互，再检索（**可零透镜**）。定量标题须有依据。
 
 - 专业高密保留证据链。少字传播用真图或矢量（`html-social-*` 锁 3:4 安全区）。缺数列入 `unknowns`，禁编造。
 
@@ -89,7 +89,7 @@ prism.py compare a.html b.html c.html # Track X 两两比对
 - `Read`/`Operate` 正文答结论→机制→证据→影响→边界与未知，术语首现附白话释义。
 - 正文块禁 `min-height:100vh/900px`，`<figure>` 用 `break-inside:avoid`，首屏标题与正文禁从 `opacity<1` 渐入。
 - 标题/正文/数据各列主字体 → 三平台 CJK → 通用族。动画仅用 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 `cards/motion.css`。
-- 人物/物件/现场用授权真图并署名，数量/因果用原生图表/SVG，氛围/舞台按 `image_route` 生成并注“示意”，禁真人肖像、占位框。
+- 人物/物件/现场用授权真图并署名，数量/因果用原生图表/SVG，氛围/舞台按 `image_route` 生成并注“示意”。产品佩戴/场景可用授权或生成图并注“示意”，禁可识别真人肖像背书/名人相似/占位框。
 - `diagnose` 连报 2 轮同类结构问题或宿主看不到图，改逐屏截图核对。
 
 ## Node 4 · `diagnose` 安检
