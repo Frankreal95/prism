@@ -12,6 +12,8 @@ except ImportError:  # Optional fallback; explicit checks still enforce the cont
     jsonschema = None
 
 SCHEMA_VERSION = 1
+# Applies within the single declared stage, never across document chapters.
+DEFAULT_FORBIDDEN_POLARITY_FLIPS = True
 MIN_ACTS = 2
 MAX_ACTS = 12
 SHORT_ACT_THRESHOLD = 0.08
@@ -140,7 +142,7 @@ def build_locked_fields(storyboard_data, assets_data=None):
             "pin": stage["pin"].strip(),
             "ground": stage["ground"].strip().lower(),
             "polarity": stage["polarity"],
-            "forbidden_polarity_flips": bool(stage.get("forbidden_polarity_flips", True)),
+            "forbidden_polarity_flips": stage.get("forbidden_polarity_flips", DEFAULT_FORBIDDEN_POLARITY_FLIPS),
         },
         "acts": [
             {
@@ -490,7 +492,7 @@ def check_storyboard(storyboard_path, assets_path=None, lock_path=None):
 
     # 2. S-stage
     ground_valid = False
-    forbidden_flips = True
+    forbidden_flips = DEFAULT_FORBIDDEN_POLARITY_FLIPS
     if stage_valid_dict:
         root_sel = stage.get("root")
         pin_sel = stage.get("pin")

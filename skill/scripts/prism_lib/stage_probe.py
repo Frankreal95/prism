@@ -17,6 +17,8 @@ except ImportError:
 
 DEFAULT_FIXED_DEPTHS = (0.0, 0.25, 0.50, 0.75, 0.95, 1.0)
 STICKY_PROBE_DEPTHS = (0.20, 0.50, 0.80)
+MAX_READ_PROBES = 12
+READ_SCROLL_PX = 120
 MAX_SAMPLES_DEFAULT = 28
 DEFAULT_TRANSITION_HALF = 0.03
 TRANSITION_FRACTIONS = (0.25, 0.5, 0.75)
@@ -66,6 +68,7 @@ class ProbeResult:
     over_budget: bool
     mode: str
     reduced_motion_snapshot: dict | None = None
+    read_probes: tuple = ()
 
 
 def parse_scroll_scan(value):
@@ -353,26 +356,32 @@ def _ab_pixel_diff(png_a, png_b, exclude_rects=()):
         }
 
 
-_SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decodeTimeoutMs, relaxed}) => {
+_STAGE_DOM_JS = r"""
   const clamp = x => Math.max(0, Math.min(1, x));
-  const root = rootSel ? document.querySelector(rootSel) : document.querySelector('[data-prism-story]');
-  const pin = pinSel ? document.querySelector(pinSel) : document.querySelector('[data-prism-stage]');
-  let targetY = 0;
-  let startY = 0;
-  let travel = 0;
-  let hasStage = false;
-  if (root && pin) {
-    hasStage = true;
-    const rect = root.getBoundingClientRect();
-    startY = window.scrollY + rect.top;
-    travel = Math.max(0, rect.height - pin.offsetHeight);
-    targetY = travel > 1 ? startY + progress * travel : startY;
-  } else {
-    const docTravel = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    travel = docTravel;
-    targetY = progress * docTravel;
+  const root = document.querySelector(rootSel || '[data-prism-story]');
+  const pin = (root || document).querySelector(pinSel || '[data-prism-stage]');
+  const hasStage = !!(root && pin);
+  const scope = root || document;
+  function geometry() {
+    // Match mountScrollStage.target(): the flow before/after this story contributes no travel.
+    if (!hasStage) return {startY: 0, travel: Math.max(0, document.documentElement.scrollHeight - innerHeight)};
+    const box = root.getBoundingClientRect();
+    return {startY: scrollY + box.top, travel: Math.max(0, box.height - pin.offsetHeight)};
   }
-  window.scrollTo({top: targetY, behavior: 'instant'});
+  function effOpacity(el) {
+    if (!el.isConnected) return 0;
+    let op = 1;
+    for (let p = el; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.display === 'none' || s.visibility !== 'visible') return 0;
+      op *= Number(s.opacity);
+    }
+    return op;
+  }
+"""
+
+_SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decodeTimeoutMs, relaxed}) => {
+""" + _STAGE_DOM_JS + r"""
 
   // Wait for fonts
   try {
@@ -396,6 +405,11 @@ _SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decode
     ]);
   }));
 
+  // Fonts and eager images in preceding chapters can move the story's document offset.
+  const {startY, travel} = geometry();
+  const targetY = startY + progress * travel;
+  window.scrollTo({top: targetY, behavior: 'instant'});
+
   function readP() {
     if (!root) return null;
     const raw = (root.style.getPropertyValue('--p') || getComputedStyle(root).getPropertyValue('--p')).trim();
@@ -410,18 +424,14 @@ _SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decode
   }
 
   function sampleMotionState() {
-    const targets = [...document.querySelectorAll('[data-prism-stage],[data-act],[data-act] h1,[data-act] h2,[data-act] p,[data-act] img,[data-motion-layer]')].slice(0, 64);
+    const targets = [...scope.querySelectorAll('[data-prism-stage],[data-act],[data-act] h1,[data-act] h2,[data-act] p,[data-act] img,[data-motion-layer]')].slice(0, 64);
     return targets.map(el => {
       const r = el.getBoundingClientRect();
-      let op = 1;
-      for (let p = el; p; p = p.parentElement) op *= Number(getComputedStyle(p).opacity || 1);
-      return [r.left, r.top, r.width, r.height, op];
+      return [r.left, r.top, r.width, r.height, effOpacity(el)];
     });
   }
 
-  const expectedP = hasStage
-    ? (travel > 1 ? clamp((window.scrollY - startY) / travel) : 0)
-    : (travel > 1 ? clamp(window.scrollY / travel) : 0);
+  const expectedP = travel > 1 ? clamp((window.scrollY - startY) / travel) : 0;
   const pTracked = hasInlineP();
 
   let prev = sampleMotionState();
@@ -460,15 +470,14 @@ _SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decode
   }
 
   const actualScrollY = window.scrollY;
-  const actualProgress = hasStage
-    ? (travel > 1 ? clamp((actualScrollY - startY) / travel) : 0)
-    : (travel > 1 ? clamp(actualScrollY / travel) : 0);
+  const actualProgress = travel > 1 ? clamp((actualScrollY - startY) / travel) : 0;
 
   return {
     has_stage: hasStage,
     start_y: startY,
     target_y: targetY,
     scroll_y: actualScrollY,
+    observed_top: pin ? pin.getBoundingClientRect().top : null,
     travel,
     actual_progress: actualProgress,
     p_var: lastP,
@@ -479,12 +488,10 @@ _SCROLL_AND_SETTLE_JS = r"""async ({progress, rootSel, pinSel, timeoutMs, decode
 
 
 _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
+""" + _STAGE_DOM_JS + r"""
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const css = el => getComputedStyle(el);
-
-  const root = rootSel ? document.querySelector(rootSel) : document.querySelector('[data-prism-story]');
-  const pin = pinSel ? document.querySelector(pinSel) : document.querySelector('[data-prism-stage]');
 
   function cssPath(el) {
     if (el.id) return '#' + CSS.escape(el.id);
@@ -502,16 +509,6 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
       cur = parent;
     }
     return parts.join(' > ') || el.localName;
-  }
-
-  function effOpacity(el) {
-    let op = 1;
-    for (let p = el; p; p = p.parentElement) {
-      const s = css(p);
-      if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse') return 0;
-      op *= parseFloat(s.opacity);
-    }
-    return Number.isFinite(op) ? op : 0;
   }
 
   function clippedRect(el) {
@@ -545,7 +542,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
   }
 
   // Acts state
-  const actEls = [...document.querySelectorAll('[data-act]')];
+  const actEls = [...scope.querySelectorAll('[data-act]')];
   const actStates = actEls.map(el => {
     const id = el.getAttribute('data-act') || '';
     const op = effOpacity(el);
@@ -776,7 +773,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     if (!txt) continue;
     const r = el.getBoundingClientRect();
     const onScreen = r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
-    const actEl = el.closest('[data-act]');
+    const actEl = actEls.find(act => act.contains(el));
     const actId = actEl ? (actEl.getAttribute('data-act') || '') : null;
     const op = effOpacity(el);
     const s = css(el);
@@ -898,7 +895,8 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     observed_top: pinRect ? Math.round(pinRect.top * 100) / 100 : null,
     pin_height: pinRect ? Math.round(pinRect.height) : 0,
     root_height: rootRect ? Math.round(rootRect.height) : 0,
-    travel: rootRect && pinRect ? Math.round(rootRect.height - pinRect.height) : 0,
+    pin_rect: pinRect ? [pinRect.left, pinRect.top, pinRect.right, pinRect.bottom] : null,
+    travel: hasStage ? geometry().travel : 0,
     scroll_y: Math.round(window.scrollY * 100) / 100,
     pin_position: pin ? css(pin).position : null,
     suspect_ancestors: suspectAncestors,
@@ -948,7 +946,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     });
   }
 
-  const carrierBoxes = [...document.querySelectorAll('[data-carrier]')].slice(0, 24).map(el => {
+  const carrierBoxes = [...scope.querySelectorAll('[data-carrier]')].slice(0, 24).map(el => {
     const r = el.getBoundingClientRect();
     const actEl = el.closest('[data-act]');
     return {
@@ -972,6 +970,123 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
     gradient_elements: gradientElements,
   };
 }"""
+
+
+_JUMP_CONTROLS = """
+  a[href^="#"]:not([href="#"]),
+  :is(button,a,[role="button"],[role="link"]):is([data-jump],[data-target],[aria-current]),
+  :is(nav,[role="navigation"]):has([aria-current]) :is(button,[role="button"])
+"""
+
+_READ_STABILITY_JS = r"""async ({ref, fromY, rootSel, pinSel, timeoutMs, distance}) => {
+""" + _STAGE_DOM_JS + r"""
+  function onScreen(el) {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight &&
+           r.right > 0 && r.left < innerWidth;
+  }
+
+  // Wait for both the native scroll (including smooth links) and the damped paint.
+  async function settle(nodes) {
+    const deadline = performance.now() + timeoutMs;
+    let lastY, prev = [], still = 0;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const p = parseFloat(root?.style.getPropertyValue('--p'));
+      const {startY, travel} = geometry();
+      const synced = !hasStage || !Number.isFinite(p) || travel <= 1 ||
+                     Math.abs(p - clamp((scrollY - startY) / travel)) < .0002;
+      const ops = nodes.map(effOpacity);
+      const fading = document.getAnimations().some(a => a.playState === 'running' &&
+        a.effect?.getTiming().iterations !== Infinity && nodes.some(el => a.effect?.target?.contains(el)) &&
+        a.effect.getKeyframes().some(frame => 'opacity' in frame || 'visibility' in frame));
+      const stable = synced && !fading && lastY === scrollY && ops.every((v, i) => Math.abs(v - prev[i]) < .001);
+      still = stable ? still + 1 : 0;
+      if (still >= 4) return true;
+      lastY = scrollY;
+      prev = ops;
+    }
+    return false;
+  }
+
+  let key = ref.replace(/^#/, '');
+  if (ref.startsWith('#')) {
+    try { key = decodeURIComponent(key); } catch { return {status:'invalid_target'}; }
+  }
+  let target = document.getElementById(key) ||
+               [...scope.querySelectorAll('[data-act]')].find(el => el.dataset.act === key);
+  if (!target && /^[.\[]/.test(ref)) {
+    try { target = document.querySelector(ref); } catch (e) {
+      if (e.name === 'SyntaxError') return {status:'invalid_target'};
+      throw e;
+    }
+  }
+  if (!await settle(target ? [target] : [])) return {status:'landing_unsettled'};
+  // aria-current may be the only navigation marker. Resolve the actual destination once.
+  if (!target) {
+    if (key && (ref.startsWith('#') || fromY === scrollY)) return {status:'no_visible_target'};
+    const visibleActs = [...scope.querySelectorAll('[data-act]')].filter(el => onScreen(el) && effOpacity(el) >= .5);
+    target = visibleActs.find(el => el.hasAttribute('data-active')) || visibleActs[0] ||
+             document.elementsFromPoint(innerWidth / 2, innerHeight / 3)
+                     .find(el => el.matches('section,article,header,footer,[role="region"]'));
+  }
+  if (!target || !onScreen(target)) return {status:'no_visible_target'};
+  const landing = {target: target.dataset.act || target.id || key || target.localName, scroll_y: scrollY};
+
+  // Keep the landing nodes even if the active act changes. Ordinary scroll-out is not a fade.
+  const nodes = new Set([target]);
+  const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+  for (let n; nodes.size < 64 && (n = walker.nextNode());) {
+    const el = n.parentElement;
+    if (!n.textContent.trim() || el.closest('nav,button,script,style,svg,figcaption,[aria-hidden="true"],[data-decorative]')) continue;
+    if (onScreen(el)) nodes.add(el);
+  }
+  // A chapter may already be stationary while its inner copy is still fading in.
+  if (!await settle([...nodes])) return {...landing, status:'landing_unsettled'};
+  const readable = [...nodes].filter(el => effOpacity(el) >= .5);
+  if (!readable.length) return {...landing, status:'unreadable_at_landing'};
+  const before = readable.map(effOpacity);
+  window.scrollBy({top:distance, behavior:'instant'});
+  if (!await settle(readable)) return {...landing, status:'scroll_unsettled'};
+  const delta = scrollY - landing.scroll_y;
+  if (delta <= 0 || delta > distance + .5) return {...landing, status:'scroll_unavailable', scroll_delta:delta};
+  const after = readable.map(effOpacity);
+  const i = after.indexOf(Math.min(...after));
+  return {...landing, status:'measured', scroll_delta:delta, opacity_before:before[i], opacity_after:after[i],
+          element:readable[i].id || readable[i].localName};
+}"""
+
+
+def _probe_read_stability(page, root_sel, pin_sel, timeout_ms):
+    """Click local navigation last, outside the timeline/coverage and polarity samples."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    samples = []
+    for control in page.locator(_JUMP_CONTROLS).element_handles():
+        if len(samples) >= MAX_READ_PROBES:
+            break
+        jump = control.evaluate(r"""el => {
+          const href = el.getAttribute('href');
+          if ((href && !href.startsWith('#')) || el.matches('[download],[target="_blank"],:disabled,[aria-disabled="true"]') ||
+              (el.form && el.type !== 'button') || el.closest('[inert]') ||
+              !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) return null;
+          const ref = el.dataset.jump || el.dataset.target || el.getAttribute('aria-controls') || href || '';
+          return {ref, fromY:scrollY, label:(el.innerText || el.getAttribute('aria-label') || ref).trim().slice(0, 60)};
+        }""")
+        if jump is None:
+            continue
+        from_y = jump.pop("fromY")
+        try:
+            control.click(timeout=timeout_ms)
+        except BrowserTimeout:
+            samples.append({**jump, "status": "click_timeout"})
+            continue
+        observation = page.evaluate(_READ_STABILITY_JS, {
+            "ref": jump["ref"], "fromY": from_y, "rootSel": root_sel, "pinSel": pin_sel,
+            "timeoutMs": timeout_ms, "distance": READ_SCROLL_PX,
+        })
+        samples.append({**jump, **observation})
+    return tuple(samples)
 
 
 def _run_ambient_ab_probe(page, candidate, exclude_rects):
@@ -1197,10 +1312,11 @@ def probe_stage(
 
         sticky_info = dict(dom["sticky_info"])
         sticky_info["progress"] = progress
+        sticky_info["start_y"] = settle["start_y"]
+        sticky_info["target_y"] = settle["target_y"]
         sticky_info["actual_progress"] = round(float(settle["actual_progress"]), 4)
-        for target_p in STICKY_PROBE_DEPTHS:
-            if abs(progress - target_p) <= 0.015 and target_p not in sticky_by_p:
-                sticky_by_p[target_p] = sticky_info
+        if progress in STICKY_PROBE_DEPTHS:
+            sticky_by_p[progress] = sticky_info
 
         if not settle["settled"]:
             unsettled.append({
@@ -1251,25 +1367,9 @@ def probe_stage(
                     "decodeTimeoutMs": 400,
                 },
             )
-            info = page.evaluate(
-                """({pinSel, rootSel}) => {
-                  const pin = pinSel ? document.querySelector(pinSel) : document.querySelector('[data-prism-stage]');
-                  const root = rootSel ? document.querySelector(rootSel) : document.querySelector('[data-prism-story]');
-                  const pr = pin ? pin.getBoundingClientRect() : null;
-                  const rr = root ? root.getBoundingClientRect() : null;
-                  return {
-                    observed_top: pr ? Math.round(pr.top * 100) / 100 : null,
-                    pin_height: pr ? Math.round(pr.height) : 0,
-                    root_height: rr ? Math.round(rr.height) : 0,
-                    travel: rr && pr ? Math.round(rr.height - pr.height) : 0,
-                    scroll_y: Math.round(window.scrollY * 100) / 100,
-                  };
-                }""",
-                {"pinSel": pin_sel, "rootSel": root_sel},
-            )
             sticky_by_p[target_p] = {
                 **snapshots[0].sticky_info,
-                **info,
+                **settle,
                 "progress": target_p,
                 "actual_progress": round(float(settle["actual_progress"]), 4),
             }
@@ -1280,6 +1380,9 @@ def probe_stage(
         act_coverage[act_id] = act_id in reached_acts
     settled_samples = sum(1 for s in snapshots if s.settled)
     scan_status = "incomplete" if (over_budget or unsettled) else "complete"
+    read_probes = ()
+    if storyboard is not None or scroll_scan is not None:
+        read_probes = _probe_read_stability(page, root_sel, pin_sel, settle_timeout_ms)
 
     return ProbeResult(
         snapshots=tuple(snapshots),
@@ -1295,6 +1398,7 @@ def probe_stage(
         reached_acts=tuple(sorted(reached_acts)),
         over_budget=over_budget,
         mode=mode,
+        read_probes=read_probes,
     )
 
 

@@ -3,6 +3,8 @@ import math
 import re
 import statistics
 
+from .storyboard import DEFAULT_FORBIDDEN_POLARITY_FLIPS
+
 try:
     from prism_lib.asset_pack import check_rendered_seam as _check_rendered_seam
     from prism_lib.stage_probe import compute_transition_windows as _transition_windows
@@ -35,8 +37,15 @@ LAUNCH_RULES = {
         "stage_polarity",
         "major",
         "visual-continuity",
-        "Adjacent acts flip between dark and light backgrounds while forbidden_polarity_flips is true.",
+        "Adjacent acts within one local stage flip between dark and light backgrounds while forbidden_polarity_flips is true.",
         "Keep stage backgrounds within one polarity band or set forbidden_polarity_flips=false if intentional.",
+    ),
+    "D-read-stability": (
+        "read_stability",
+        "major",
+        "reading-continuity",
+        "Within 120 px after a navigation jump, readable content becomes hidden or falls below 0.5 effective opacity.",
+        "Move the jump earlier into a stable hold or keep reading and specifications in normal document flow.",
     ),
     "D-sticky-travel": (
         "sticky_travel",
@@ -448,11 +457,11 @@ def classify_ambient_lights(probe_result):
 
 
 def check_stage_polarity(probe_result, storyboard):
-    """Detect abrupt dark<->light flips across adjacent acts when forbidden_polarity_flips is true."""
+    """Compare adjacent acts inside the declared stage, excluding normal-flow chapters."""
     if not isinstance(storyboard, dict):
         return []
     stage = storyboard.get("stage") or {}
-    if not stage.get("forbidden_polarity_flips", False):
+    if not stage.get("forbidden_polarity_flips", DEFAULT_FORBIDDEN_POLARITY_FLIPS):
         return []
 
     act_order = [a["id"] for a in storyboard.get("acts") or [] if isinstance(a, dict) and a.get("id")]
@@ -464,7 +473,11 @@ def check_stage_polarity(probe_result, storyboard):
     for snap in probe_result.snapshots:
         if not snap.settled or not snap.background_samples or snap.transition_edge:
             continue
-        ls = [s["oklab"][0] for s in snap.background_samples if not s.get("covered")]
+        if snap.sticky_info.get("has_stage") is False:
+            continue
+        x0, y0, x1, y1 = snap.sticky_info.get("pin_rect", (0, 0, *snap.viewport))
+        ls = [s["oklab"][0] for s in snap.background_samples if not s.get("covered")
+              and x0 <= s.get("x", 0) < x1 and y0 <= s.get("y", 0) < y1]
         if len(ls) < 3:
             continue
         med_l = statistics.median(ls)
@@ -494,6 +507,23 @@ def check_stage_polarity(probe_result, storyboard):
     return findings
 
 
+def check_read_stability(probe_result):
+    """Report a loss of previously readable content, never an unmeasured jump."""
+    findings = []
+    for sample in probe_result.read_probes:
+        if sample["status"] != "measured":
+            continue
+        before, after = sample["opacity_before"], sample["opacity_after"]
+        if after < 0.5 <= before:
+            findings.append(_make_launch_finding(
+                "D-read-stability",
+                f"{sample['label']} -> {sample['target']} ({sample['element']}), "
+                f"+{sample['scroll_delta']}px: effective opacity {before:.3f} -> {after:.3f}",
+                **sample,
+            ))
+    return findings
+
+
 def check_sticky_travel(probe_result):
     """Detect broken sticky stage pins using runtime top drift at p=0.20/0.50/0.80 and travel distance."""
     probes = probe_result.sticky_probes
@@ -503,7 +533,6 @@ def check_sticky_travel(probe_result):
     if not first.get("has_stage"):
         return []
     travel = float(first.get("travel") or 0)
-    vh = float(probe_result.snapshots[0].viewport[1]) if probe_result.snapshots else 900.0
     expected_top = float(first.get("expected_top") or 0.0)
     suspects = first.get("suspect_ancestors") or []
     suspect = suspects[0] if suspects else None
@@ -521,19 +550,20 @@ def check_sticky_travel(probe_result):
             )
         ]
 
-    # Measure scroll delta & pin.top deviation across probed positions.
-    scroll_ys = [float(p.get("scroll_y") or 0.0) for p in probes]
-    scroll_span = (max(scroll_ys) - min(scroll_ys)) if scroll_ys else 0.0
+    # Even short local stages must reach their requested offsets and hold the pin.
+    missed = [p["target_y"] for p in probes if "target_y" in p
+              and abs(p["scroll_y"] - p["target_y"]) > STICKY_TOP_TOL_PX]
     deviations = [
         p for p in probes
         if p.get("observed_top") is not None and abs(float(p["observed_top"]) - expected_top) > STICKY_TOP_TOL_PX
     ]
-    if scroll_span >= 0.5 * vh and len(deviations) >= 2:
+    if missed or len(deviations) >= 2:
         obs = [p.get("observed_top") for p in probes]
         extra = {
             "selector": first.get("pin_selector"),
             "expected_top": expected_top,
             "observed_top": obs,
+            "missed_scroll_targets": missed,
         }
         if suspect:
             extra["suspect_ancestor"] = suspect["selector"]
@@ -541,7 +571,7 @@ def check_sticky_travel(probe_result):
         return [
             _make_launch_finding(
                 "D-sticky-travel",
-                f"selector={first.get('pin_selector')}, expected_top={expected_top:g}, observed_top={obs}",
+                f"selector={first.get('pin_selector')}, expected_top={expected_top:g}, observed_top={obs}, missed={missed}",
                 **extra,
             )
         ]
@@ -862,6 +892,7 @@ def evaluate_stage_probe(probe_result, storyboard=None, assets=None, pack_ground
     findings.extend(check_stage_polarity(probe_result, storyboard))
     findings.extend(check_hard_cut(probe_result, storyboard))
     findings.extend(check_sticky_travel(probe_result))
+    findings.extend(check_read_stability(probe_result))
     findings.extend(check_subject_occlusion(probe_result, assets))
     hard_blockers, minor_hit_findings = check_inactive_hit(probe_result)
     findings.extend(minor_hit_findings)
@@ -881,5 +912,6 @@ def evaluate_stage_probe(probe_result, storyboard=None, assets=None, pack_ground
             "planned_samples": probe_result.planned_samples,
             "settled_samples": probe_result.settled_samples,
             "act_coverage": dict(probe_result.act_coverage),
+            **({"read_probes": list(probe_result.read_probes)} if probe_result.read_probes else {}),
         },
     }

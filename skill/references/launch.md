@@ -1,33 +1,33 @@
 # Launch · 分镜与舞台
 
-> 仅在 **Track C** 明确触发时加载。`SKILL.md` 不重复本文件细节，普通网页、研报、交互仪器与 PPT 绝不默认套用本流程。
+> 仅在 **Track C** 明确触发时加载。
 
 ## 0. 适用与退出条件
 
-### 正触发条件（满足任一即可）
-1. 用户明确要求滚动叙事、产品发布官网、沉浸式产品揭示或逐幕拆解体验；
-2. 用户明确选择并授权叙事式创作方向；
-3. 项目已提供有效 `storyboard.json`，要求按其构建或复验。
+用户明确要求滚动叙事、产品发布官网、沉浸揭示或逐幕拆解，选定叙事方向，或要求按有效 `storyboard.json` 构建或复验，均可触发。
 
-### 负触发禁区（以下 9 项单独出现时绝不触发 Track C）
+以下任一项单独出现都不触发 Track C。
 `task=persuade`、深色底、Hero 图、产品页、`position: sticky`、有 `animation`、长页、`tone=precise`、发布会 PPT。
 
-> 禁止新增 `--medium launch`。`medium` 只表达输出媒介（`live`/`static`/`print`/`projector`/`social`），叙事是创作策略而非媒介。
-> 典型分流：长报告/比较页/交互仪器 → **M**；既有官网只改局部动效 → **S**；既有滚动页面只做体检 → **R**。
+`medium` 只表达媒介，禁增 `--medium launch`。长报告、比较页、交互仪器走 **M**，官网微调动效走 **S**，仅体检走 **R**。
 
 ## 1. 写出观看路径
 
-开工前先用三句话定下项目独有的叙事路径（**严禁**照抄 VERA 五幕 ID 或强制暗场）：
+用三句话定下观看路径。禁套 VERA 五幕 ID 或强制暗场。
 
 - 首帧 3 秒内，观众必须认出什么？
 - 哪一次核心变化，最能解释产品或主张的价值？
 - 最后一幕停驻时，观众应该记住什么？
 
-`acts` 支持 2–12 幕（推荐 3–6 幕），可以是浅色瓷器 3 幕、精密光学 4 幕或旗舰声学 5 幕。
+**自然文档流 + 局部 sticky 舞台**是 Track C 的正式架构。先排阅读顺序，再圈出需要连续镜头推演、拆解或锚点交接的段落。仅在这段（如中段声学拆解）挂载 `[data-prism-story]`，其 `acts` 共 2–12 幕（推荐 3–6 幕）。
+
+遇到价值主张、需要停留细读的规格参数或独立交互探索区，必须停止导演，回归稳定的自然文档流。单屏只讲一件事。最大字号给用户体验与核心主张，产品型号退居次位。探索项按需展开，默认屏只呈现入口与当前选择。
+
+跨章节允许明暗呼吸，如深暗影棚 → 浅色大字规格 → 深色定格。`forbidden_polarity_flips` 默认 `true`，`D-stage-polarity` 只约束单个连续局部舞台内部的相邻幕。
 
 ## 2. 锁定舞台与分镜
 
-使用独立 sidecar 契约 `storyboard.json`（schema：`schemas/storyboard.v1.schema.json`），不要把镜头、幕序与动效参数塞进 `brief.json`。
+镜头、幕序与动效写入独立的 `storyboard.json`（见 `schemas/storyboard.v1.schema.json`）。
 
 ```bash
 prism.py storyboard check storyboard.json \
@@ -38,31 +38,23 @@ prism.py storyboard check storyboard.json \
 硬检查（任一失败退出码 `2`，不写 lock）：`S-schema`、`S-stage`、`S-act-id`、`S-range`、`S-hero`、`S-asset-ref`、`S-ground-conflict`、`S-motion-fallback`、`S-transition`。  
 软提示（仅记录于 `advisories`，退出码 `0`）：`S-short-act`、`S-repeat-enter`、`S-repeat-hero`、`S-act-count`、`S-no-continuity`、`S-repeat-transition`。
 
-工作流锁锁定：`profile`、`driver`、`reduced_motion`、`stage`、`acts[].id/end/hero/enter/assets`、`transitions[].from/to/device/carrier/span`、`bookend` 与 `assets.json` 的 `pack_spec`（若存在）。不锁定 `acts[].intent` 措辞与 `assets[].src` 路径。需要修改叙事方向时，先审阅 diff，再重新执行 `storyboard check --lock`。
+锁定 `profile`、`driver`、`reduced_motion`、`stage`、`acts[].id/end/hero/enter/assets`、`transitions[].from/to/device/carrier/span`、`bookend` 与可选的 `pack_spec`。不锁 `acts[].intent` 与 `assets[].src`。变更方向须审阅 diff 后重锁。
 
-可在 `brief.json` 中仅添加轻量引用（加载优先级：`CLI --storyboard > brief.experience.storyboard > 无`）：
+CLI `--storyboard` 优先于 `brief.json` 中的引用。
 
 ```json
-{
-  "experience": {
-    "profile": "launch",
-    "storyboard": "storyboard.json"
-  }
-}
+{"experience":{"profile":"launch","storyboard":"storyboard.json"}}
 ```
 
 ## 3. 生成或选择同源资产
 
-1. 先生成或确认一张主视觉基准图，锁定产品身份、材质、主光方向与舞台底色；
-2. 再基于基准图派生其余镜头，每张图只改构图与镜头动作；
-3. 核对 `pack_spec.ground` 与 `stage.ground` 一致（若 `forbidden_polarity_flips` 为真），并预留原生叠字安全区；
-4. 所有生成图仍在 `assets.json` 中按 `B-assets` 要求登记图注或“示意”说明。
+以基准图锁定产品身份、材质、主光方向与舞台底色。派生镜头只改构图与动作。禁翻转时 `pack_spec.ground` 与 `stage.ground` 须一致。预留叠字安全区，生成图按 `B-assets` 在 `assets.json` 登记图注或“示意”。
 
 ## 4. 构建原生页面
 
-- 语义 HTML 先行，**原生滚动位置是唯一事实来源**，禁止劫持 `wheel` 或引入第二套虚拟滚动；
-- 静态可阅读性优先：`prefers-reduced-motion: reduce` 与打印模式必须完整呈现全部核心信息；
-- `enter` 只表达动作语义（如 `present` / `separate` / `trace` / `converge`），具体 CSS 与阻尼参数留给页面实现；
+- 语义 HTML 先行。仅用原生滚动位置驱动局部时间线，禁止劫持 `wheel` 或引入虚拟滚动。
+- `prefers-reduced-motion: reduce` 与打印须完整呈现核心信息。
+- `enter` 只表达动作语义（如 `separate`），CSS 与阻尼由页面实现。
 - `hero` 与 `assets` 分离：同一底图可服务多幕，主角可切换为原生 SVG 图解或关键数据。
 
 ## 5. 导演台本与跨幕转场
@@ -91,7 +83,9 @@ prism.py diagnose out.html \
   --out diagnosis.json
 ```
 
-未提供 `--storyboard` 且 `brief.json` 无 `experience.storyboard` 时，`diagnose` 不新增 `story` 字段、不增加额外采样。启用分镜时先做静态校验与锁核对；契约非法或发生漂移时返回退出码 `2`（`contract_status: "invalid" | "contract_changed"`），通过后在结果中附带 `story` 摘要块。
+无分镜且未指定 `--scroll-scan` 时不增加分镜采样或 `story`。启用分镜须先校验契约与锁，非法或漂移返回 `2`（`invalid` 或 `contract_changed`），通过后附 `story` 摘要。
+
+阅读与规格区禁止在跳转落点后立即淡出。实点导航，落定后下滚 120 px，原目标或正文隐藏、有效透明度低于 0.5 会报 `D-read-stability`（major）。将落点提前至稳定区，或把正文移回自然流。
 
 ## 7. 分镜盲审
 
