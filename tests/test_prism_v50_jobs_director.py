@@ -7,7 +7,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skill"
-LAUNCH = ROOT / "tests/fixtures/v50/launch-valid-dark"
 
 
 def test_jobs_director_byte_budgets():
@@ -63,9 +62,10 @@ def _inspect(tmp_path, page, *options):
     return prompt
 
 
-def test_jobs_director_storyboard_prompts_require_all_three_and_reject_templates(tmp_path):
-    prompt = _inspect(tmp_path, LAUNCH / "index.html", "--storyboard", LAUNCH / "storyboard.json",
-                      "--assets", LAUNCH / "assets.json")
+def test_jobs_director_storyboard_prompts_require_all_three_and_reject_templates(tmp_path, launch_bundle):
+    launch = launch_bundle()
+    prompt = _inspect(tmp_path, launch / "index.html", "--storyboard", launch / "storyboard.json",
+                      "--assets", launch / "assets.json")
     for term in ("乔布斯三问", "一票否决", "换品测试", "遮掉 Logo", "仍成立则打回",
                  "十分钟记忆", "截屏冲动", "单独成立", "减法测试", "删掉核心创意",
                  "明显变差", "任一答“否”", "禁止 ship", "非发布类话题黑底面积 >50% 打回"):
@@ -73,7 +73,8 @@ def test_jobs_director_storyboard_prompts_require_all_three_and_reject_templates
 
 
 def test_jobs_director_plain_inspect_keeps_reader_review(tmp_path):
-    page = tmp_path / "report.html"
+    (tmp_path / "delivery").mkdir()
+    page = tmp_path / "delivery" / "report.html"
     page.write_text("<!doctype html><h1>Annual report</h1>", encoding="utf-8")
     prompt = _inspect(tmp_path, page)
     assert "五环读者测试" in prompt

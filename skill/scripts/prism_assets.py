@@ -107,7 +107,7 @@ def read_ink(probes, region, opacity, contrast_ratio):
     if not peak:
         return None
     threshold = min(.76, .85 * peak / (255 * opacity))
-    patches = [im.getdata() for im in crops]
+    patches = [im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata() for im in crops]
     worst = None
     for pixel, bg, dark, light in zip(*patches):
         coverage = max(w-b for w, b in zip(light, dark)) / (255 * opacity)
@@ -231,7 +231,12 @@ def html_check(page, assets, contrast_ratio):
                     issues.append({"issue": "overlay_contrast", **measured})
                 if all(intersections(b, picture["box"]) == b for b in run["boxes"]):
                     replaced.add(run["index"])
-    return {"passed": not issues, "checked": len(assets), "issues": issues, "overlays": overlays}, replaced
+    states = [{"scope": "document", "id": pic["id"], "instance": pic["instance"],
+               "registered": pic["bound"], "status": "unverified" if pic["unverified"] else "observed"}
+              for pic in scan["images"]]
+    return {"passed": not issues, "checked": len(assets), "scope": "document",
+            "issues": [dict(i, scope="document") for i in issues],
+            "overlays": [dict(o, scope="document") for o in overlays], "states": states}, replaced
 
 
 def recolor_pptx(source, target, ink):

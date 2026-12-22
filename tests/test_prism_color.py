@@ -532,7 +532,8 @@ def test_p2_9_empty_anchor_is_a_format_error():
 
 
 def test_p3_review_prompt_scopes_the_five_ring_test_to_full_reports(tmp_path):
-    page = tmp_path / "cover.html"
+    (tmp_path / "delivery").mkdir()
+    page = tmp_path / "delivery" / "cover.html"
     page.write_text("<style>body{margin:0;font:22px Arial,sans-serif}</style><h1>Cover</h1>")
     report = json.loads(run("inspect", page, "--out-dir", tmp_path / "review").stdout)
     line = next(l for l in Path(report["prompt"]).read_text().splitlines() if l.startswith("- `narrative` 的五环"))

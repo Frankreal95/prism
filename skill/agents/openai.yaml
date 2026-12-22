@@ -1,0 +1,5 @@
+interface:
+  display_name: "Prism 棱镜 6.1.0"
+  short_description: "从陌生材料构思并制作演示与交互作品，按需对照实稿"
+  brand_color: "#163C34"
+  default_prompt: "用 $prism 依据我的材料和受众，创作一份可以直接使用的作品。"

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="Arial,PingFang SC,Microsoft YaHei,sans-serif"><title>折岛茶所 · 小罐与封签</title>
+<rect x="0" y="0" width="960" height="600" fill="#e8d5ab" />
+<g transform="translate(-1 7) scale(.945)">
+<g transform="translate(78 137) rotate(-9 130 200)">
+<path d="M0 390 L212 296 460 490 170 574Z" fill="#b49b70" stroke="none" stroke-width="1" />
+<path d="M0 30H268V382 Q258 420 134 422 Q10 420 0 382Z" fill="#1629af" stroke="none" stroke-width="1" />
+<ellipse cx="134" cy="31" rx="134" ry="31" fill="#f9f184"/><ellipse cx="134" cy="31" rx="118" ry="23" stroke="#1629af" fill="none" stroke-width="1.7"/>
+<path d="M0 53 C12 94 256 94 268 53" fill="none" stroke="#f9f184" stroke-width="2" />
+<text x="128" y="37" font-size="15" font-weight="720" fill="#1629af" text-anchor="middle" letter-spacing="2">ZHÉ DǍO</text>
+<text x="23" y="136" font-size="31" font-weight="780" fill="#fff7df" letter-spacing="3">折岛茶所</text>
+<text x="25" y="163" font-size="13" font-weight="550" fill="#fff7df" letter-spacing="2">ISLAND TEA    /    01</text>
+<path d="M0 212 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 222 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 232 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 242 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 252 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 262 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 272 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 282 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 292 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="4" />
+<path d="M0 302 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#f9f184" stroke-width="7" />
+<text x="26" y="355" font-size="27" font-weight="700" fill="#fff7df" >雾岭</text>
+<text x="186" y="356" font-size="18" font-weight="550" fill="#fff7df" >60 g</text>
+<defs><linearGradient id="tin0"><stop stop-opacity=".24"/><stop offset=".27" stop-color="white" stop-opacity=".11"/><stop offset=".6" stop-opacity="0"/><stop offset="1" stop-opacity=".32"/></linearGradient></defs>
+<path d="M0 30 C12 72 256 72 268 30V382 Q258 420 134 422 Q10 420 0 382Z" fill="url(#tin0)" stroke="none" stroke-width="1" />
+</g>
+<g transform="translate(395 55) rotate(-9 130 200)">
+<path d="M0 390 L212 296 460 490 170 574Z" fill="#b49b70" stroke="none" stroke-width="1" />
+<path d="M0 30H268V382 Q258 420 134 422 Q10 420 0 382Z" fill="#f95321" stroke="none" stroke-width="1" />
+<ellipse cx="134" cy="31" rx="134" ry="31" fill="#ffdb62"/><ellipse cx="134" cy="31" rx="118" ry="23" stroke="#f95321" fill="none" stroke-width="1.7"/>
+<path d="M0 53 C12 94 256 94 268 53" fill="none" stroke="#ffdb62" stroke-width="2" />
+<text x="128" y="37" font-size="15" font-weight="720" fill="#f95321" text-anchor="middle" letter-spacing="2">ZHÉ DǍO</text>
+<text x="23" y="136" font-size="31" font-weight="780" fill="#371908" letter-spacing="3">折岛茶所</text>
+<text x="25" y="163" font-size="13" font-weight="550" fill="#371908" letter-spacing="2">ISLAND TEA    /    02</text>
+<path d="M0 212 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 222 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 232 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 242 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 252 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 262 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 272 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 282 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 292 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="4" />
+<path d="M0 302 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#ffdb62" stroke-width="7" />
+<text x="26" y="355" font-size="27" font-weight="700" fill="#371908" >岩间</text>
+<text x="186" y="356" font-size="18" font-weight="550" fill="#371908" >60 g</text>
+<defs><linearGradient id="tin1"><stop stop-opacity=".24"/><stop offset=".27" stop-color="white" stop-opacity=".11"/><stop offset=".6" stop-opacity="0"/><stop offset="1" stop-opacity=".32"/></linearGradient></defs>
+<path d="M0 30 C12 72 256 72 268 30V382 Q258 420 134 422 Q10 420 0 382Z" fill="url(#tin1)" stroke="none" stroke-width="1" />
+</g>
+<g transform="translate(715 161) rotate(-9 130 200)">
+<path d="M0 390 L212 296 460 490 170 574Z" fill="#b49b70" stroke="none" stroke-width="1" />
+<path d="M0 30H268V382 Q258 420 134 422 Q10 420 0 382Z" fill="#163c2c" stroke="none" stroke-width="1" />
+<ellipse cx="134" cy="31" rx="134" ry="31" fill="#b5e583"/><ellipse cx="134" cy="31" rx="118" ry="23" stroke="#163c2c" fill="none" stroke-width="1.7"/>
+<path d="M0 53 C12 94 256 94 268 53" fill="none" stroke="#b5e583" stroke-width="2" />
+<text x="128" y="37" font-size="15" font-weight="720" fill="#163c2c" text-anchor="middle" letter-spacing="2">ZHÉ DǍO</text>
+<text x="23" y="136" font-size="31" font-weight="780" fill="#fff7df" letter-spacing="3">折岛茶所</text>
+<text x="25" y="163" font-size="13" font-weight="550" fill="#fff7df" letter-spacing="2">ISLAND TEA    /    03</text>
+<path d="M0 212 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 222 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 232 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 242 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 252 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 262 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 272 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 282 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 292 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="4" />
+<path d="M0 302 l60 -15 38 19 60 -28 28 23 82 -36" fill="none" stroke="#b5e583" stroke-width="7" />
+<text x="26" y="355" font-size="27" font-weight="700" fill="#fff7df" >青溪</text>
+<text x="186" y="356" font-size="18" font-weight="550" fill="#fff7df" >60 g</text>
+<defs><linearGradient id="tin2"><stop stop-opacity=".24"/><stop offset=".27" stop-color="white" stop-opacity=".11"/><stop offset=".6" stop-opacity="0"/><stop offset="1" stop-opacity=".32"/></linearGradient></defs>
+<path d="M0 30 C12 72 256 72 268 30V382 Q258 420 134 422 Q10 420 0 382Z" fill="url(#tin2)" stroke="none" stroke-width="1" />
+</g>
+</g>
+</svg>

@@ -1,0 +1,317 @@
+[
+  {
+    "id": "readback",
+    "kind": "public",
+    "media": [
+      "ppt",
+      "report"
+    ],
+    "title": "Alphabet 季度业绩，第 3–4 页",
+    "source": "https://abc.xyz/assets/50/8b/e885573745098d3008a6fd9be34f/2025q2-alphabet-earnings-slides.pdf#page=3",
+    "when": "数字既要讲得快，还要能逐项复核",
+    "triggers": [
+      "两期对照",
+      "现场核数",
+      "同比增幅",
+      "查账",
+      "核对原数",
+      "经营复盘",
+      "reconciliation",
+      "yoy"
+    ],
+    "move": "比较财务原表与下一页的重点指标。讲解和查数可分开，保持对象、单位及期间能对应。",
+    "risk": "把两个纵轴范围不同的图按柱高横比，会改写规模关系。",
+    "record_sha256": "5b13f579a4981ec352138925f8e0e830d3545788e42112e7bed7345cb0bc4d11"
+  },
+  {
+    "id": "time",
+    "kind": "public",
+    "media": [
+      "report",
+      "motion"
+    ],
+    "title": "Our World in Data · Life expectancy",
+    "source": "https://ourworldindata.org/grapher/life-expectancy?country=Africa~Americas~Asia~Europe~Oceania~OWID_WRL&tab=chart",
+    "when": "比较长期走势时，读者还需要知道数据从哪里来",
+    "triggers": [
+      "长期走势",
+      "时间序列",
+      "数据口径",
+      "历史趋势",
+      "切换地区",
+      "time series",
+      "metadata"
+    ],
+    "move": "让读者先追踪对象，再追到定义、时间范围与来源。比较时保留同一标尺。",
+    "risk": "样本覆盖和定义改变可能形成假转折。趋势不能单独解释原因。",
+    "record_sha256": "2b253c82dcdfbe4aad4055aa3b1783c8bb7c29ec03f4f0fbebdcad0f6e969dd3"
+  },
+  {
+    "id": "pot",
+    "kind": "public",
+    "media": [
+      "object",
+      "ppt"
+    ],
+    "title": "大都会艺术博物馆 · 南宋茶盏 48373",
+    "source": "https://www.metmuseum.org/art/collection/search/48373",
+    "when": "要让读者辨认器型、釉面与物件尺度",
+    "triggers": [
+      "器型",
+      "釉面",
+      "器物轮廓",
+      "足底",
+      "实物尺度",
+      "藏品",
+      "ceramic",
+      "glaze"
+    ],
+    "move": "从馆藏条目学习怎样把物件照片和断代、材质、尺寸对应。先选能看清真实轮廓的角度。",
+    "risk": "近似器物的照片不能当作同一件的细节。无实测就不编尺寸。",
+    "record_sha256": "06311e22a91950af5073877bc261ff9e8c3498b78874d7803168cb9ca1912077"
+  },
+  {
+    "id": "engineering",
+    "kind": "public",
+    "media": [
+      "object",
+      "ppt",
+      "motion"
+    ],
+    "title": "Apple · Mac Pro 设计发布材料",
+    "source": "https://www.apple.com/newsroom/2019/06/apple-unveils-powerful-all-new-mac-pro-and-groundbreaking-pro-display-xdr/",
+    "when": "结构决定了产品具有什么能力",
+    "triggers": [
+      "拆解结构",
+      "外观与功能",
+      "散热",
+      "内部结构",
+      "exploded",
+      "structure"
+    ],
+    "move": "先识别整机，再在结构最能解释功能的位置改变视角，让设计理由有实物依据。",
+    "risk": "展示结构不能证明性能优于竞品。无依据的透明剖面容易冒充实物。",
+    "record_sha256": "02c6a105c7c0400138a13ba4e6d2e0875a9be57e879a78bd010cbd842e38e7ba"
+  },
+  {
+    "id": "anchored",
+    "kind": "public",
+    "media": [
+      "motion",
+      "report"
+    ],
+    "title": "NASA 科学可视化工作室 · Moon Phase and Libration, 2025",
+    "source": "https://svs.gsfc.nasa.gov/5415/",
+    "when": "时序变化中需要稳定的对照",
+    "triggers": [
+      "追踪位置",
+      "时间推移",
+      "镜头连续",
+      "轨迹",
+      "延时",
+      "相位",
+      "time lapse",
+      "tracking"
+    ],
+    "move": "固定可认的参照物，再让状态变化。必要时并置观察视角与解释性小图。",
+    "risk": "画面同时移动镜头、图例和对象，读者会失去判断变化的基准。",
+    "record_sha256": "c2aa82c3858a56bb3f42319cce0c9afe90e5e8a21f05fa4ff9f8151ec9faf771"
+  },
+  {
+    "id": "event",
+    "kind": "public",
+    "media": [
+      "motion",
+      "ppt"
+    ],
+    "title": "Hans Rosling · The best stats you’ve ever seen",
+    "source": "https://www.ted.com/talks/hans_rosling_the_best_stats_you_ve_ever_seen",
+    "when": "推翻观众已有的总体印象",
+    "triggers": [
+      "反直觉",
+      "预期落差",
+      "群体变化",
+      "人群差异",
+      "动态散点",
+      "分布变化",
+      "distribution"
+    ],
+    "move": "让观众先形成预期，再跟踪同一批对象的变化，指出最出人意料的一段。",
+    "risk": "说话、数字和运动同时争夺注意力时，停在可复查的一帧。",
+    "record_sha256": "9726d6995a0b40247412136734cae4015e781a0a03c72ae4fa8cde77f57031f1"
+  },
+  {
+    "id": "split",
+    "kind": "experiment",
+    "media": [
+      "ppt",
+      "report"
+    ],
+    "title": "比较两种领先的画法",
+    "source": "模拟数据，同一年度两个区域的新签与续约收入增量，单位为万元。",
+    "when": "总量和分项给出相反排序",
+    "triggers": [
+      "分项反转",
+      "结构拆解",
+      "业务构成",
+      "反超",
+      "分部分析",
+      "总额与分项",
+      "offset"
+    ],
+    "move": "第一张用同尺度堆叠条形图比较分项与合计。第二张用瀑布图解释差额如何抵消并反超。",
+    "risk": "瀑布图中负数表示西区比东区少增，不表示西区的收入在下降。",
+    "images": [
+      {
+        "file": "pairs/split-1.png",
+        "sha256": "97a96ba940f5b7d2647c378085287c066ad362b0242b2a08890d776f0f7f27a5"
+      },
+      {
+        "file": "pairs/split-2.png",
+        "sha256": "675c35e4d12379019b2b932d06a453365b10e0f1338ac284a5346f0684ade135"
+      }
+    ],
+    "record_sha256": "cf78377f9013c6af76be8e83124b785344f226f6c2e5a5ee1f3c7b68f4a6165e"
+  },
+  {
+    "id": "thing",
+    "kind": "experiment",
+    "media": [
+      "object",
+      "ppt"
+    ],
+    "title": "分开呈现器物和解释图",
+    "source": "本地物件结构探索，模拟面板。",
+    "when": "看外观又要数清重复零件",
+    "triggers": [
+      "孔阵",
+      "实物细节",
+      "微距",
+      "器物轮廓",
+      "结构规律",
+      "整体与局部",
+      "macro"
+    ],
+    "move": "左图同时给整机、边缘和分区。右图牺牲整体换取可见的扇区。",
+    "risk": "若主目标是看真实材质，扇区叠色可能让人误认拼接。若只讨论规律，局部可能更清楚。",
+    "images": [
+      {
+        "file": "pairs/thing-1.png",
+        "sha256": "2a9af4b3d6548b1b30709ab430f759edd39a5a5553b31b45fd6d61917cb6f73a",
+        "original_sha256": "c88621b41f01e141ba819cc966d5aacdece30cde4da05aedd88a8e26c6e30226"
+      },
+      {
+        "file": "pairs/thing-2.png",
+        "sha256": "0f103edae6f3a65e2ab203d7fff9a9a027fd9129bdff06ad6c2d8d5d6bfff593",
+        "original_sha256": "ae229a551135fd74d5d4275aff14c46a1ea27c38b05b6516cd97f0fa05a6d886"
+      }
+    ],
+    "record_sha256": "245d4f0314554523faa2ffed4412d4f765f6a18ba5ff2ec5559957fc1a2a548d"
+  },
+  {
+    "id": "threshold",
+    "kind": "experiment",
+    "media": [
+      "interactive",
+      "report"
+    ],
+    "title": "一道临界值和它的解释",
+    "source": "本地交互稿，价格仅用于演示。",
+    "when": "读者能看到结果，仍不懂怎样达到目标",
+    "triggers": [
+      "解释临界值",
+      "阈值",
+      "提价",
+      "边际",
+      "达标",
+      "滑块",
+      "盈亏平衡",
+      "threshold",
+      "slider"
+    ],
+    "move": "同一估算可让人沿曲线自行试到目标，也可把反推结果交给读者实试。",
+    "risk": "把按钮放在刻度处容易误读成数值。纯审美票无法验证功能。",
+    "images": [
+      {
+        "file": "pairs/threshold-1.png",
+        "sha256": "929142e1f0146332774c42896690d9d5f7cf6eb4d7d51c57e438c23e786d7dc7",
+        "original_sha256": "d1aaf1c1397be469c54e083591074830c90afeb3703432cf0e24d8f6a1d3aaf6"
+      },
+      {
+        "file": "pairs/threshold-2.png",
+        "sha256": "2dd350da365a191e502684d740f0e0821adcf8517c113ef35c3e3e0563f2ca67",
+        "original_sha256": "f34ef2c555a4f9f78c159f701d2afe5b893dc1c1261dccfee8d7cfe4df837117"
+      }
+    ],
+    "record_sha256": "811eeac6181615bb42bae12e1ebf0d1805e3dd8bc4f4cbfa1362a146539d1c42"
+  },
+  {
+    "id": "check",
+    "kind": "experiment",
+    "media": [
+      "interactive",
+      "report"
+    ],
+    "title": "图形直觉与多样本核对",
+    "source": "本地教学探索，图形与样本检验。",
+    "when": "读者要自己验证一般规律",
+    "triggers": [
+      "验证规律",
+      "多组样本",
+      "物理实验",
+      "揭晓",
+      "假设检验",
+      "自证",
+      "experiment"
+    ],
+    "move": "第一稿用图形变换解释一次等式，第二稿把多个观测值和预测结果放在同一视野。",
+    "risk": "独立缩放的几何图可能显得一样大。单一参数值的验证也可能碰巧成立。",
+    "images": [
+      {
+        "file": "pairs/check-1.png",
+        "sha256": "d5b8f3561688a42e20bc9845fac7a350057acfb15971c57ead915255861ccf0b",
+        "original_sha256": "c4ad9ccc17292cfa3a55bc1df85942e24c30649b582ec8bbc2b3606b1b514e5f"
+      },
+      {
+        "file": "pairs/check-2.png",
+        "sha256": "a44ab596b78957fa6e94007ccc453a59e95c7c4e076eb914648f4b88adddb7f6",
+        "original_sha256": "3a58ea848ecda4693200d8f4589fedb00df8c525c71aca9d4a452bf489aac883"
+      }
+    ],
+    "record_sha256": "d73a932efb799c09d2cd477b9844455b99b8c0c03dc5d9b8985b9ba4f2fb672d"
+  },
+  {
+    "id": "mission",
+    "kind": "experiment",
+    "media": [
+      "report",
+      "motion"
+    ],
+    "title": "给时间敏感的故事一个观察时点",
+    "source": "本地叙事探索，资料为约 2024 年的历史截面。",
+    "when": "受众在意一件事还会持续多久",
+    "triggers": [
+      "还能多久",
+      "寿命预测",
+      "时间线",
+      "倒计时",
+      "估计期限",
+      "timeline"
+    ],
+    "move": "首屏交代观察时点、预测范围与会改变预测的条件。图里的距离和时间各自标明量纲。",
+    "risk": "旧时点估测不是当下读数。时间线上相邻文字可能挤在同一处。",
+    "images": [
+      {
+        "file": "pairs/mission-1.png",
+        "sha256": "bd597786346be9a258455b38d0b34bb4be19b8564e6e271d99694924c8a08257",
+        "original_sha256": "10488e585e76300beba7b2cbc0de9df9ce25c5a52a4691eaad8882c9682248e3"
+      },
+      {
+        "file": "pairs/mission-2.png",
+        "sha256": "61d2a2a1d3f9a4db09504737a8286759b0df7b6c506284360a45a3a248a2c5b4",
+        "original_sha256": "b5afedda3ff89b5066e7a48d2c8398d213b18cd234b8aded11eb43fea61c6cf3"
+      }
+    ],
+    "record_sha256": "ae635a5ddeeb252b3b1395c4802b5107d92816148696ee39411b2b1eb9ed323a"
+  }
+]

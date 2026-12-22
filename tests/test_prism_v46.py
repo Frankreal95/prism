@@ -137,9 +137,10 @@ def test_t1_unified_medium_flag_across_subcommands(tmp_path, medium):
     assert pal["medium"] == medium
 
     # diagnose
+    (tmp_path / "delivery").mkdir()
     w, h = (760, 1040) if medium == "print" else (1080, 1440)
     card = make_social_card_html(
-        tmp_path / f"card_{medium}.html", "简洁摘要内容用于验证介质路由。", width=w, height=h, centered=True
+        tmp_path / f"delivery/card_{medium}.html", "简洁摘要内容用于验证介质路由。", width=w, height=h, centered=True
     )
     diag = json.loads(run_cli("diagnose", card, "--medium", medium).stdout)
     assert diag["axes"]["medium"] == medium
@@ -398,7 +399,8 @@ def test_t1_adapt_social_png_and_print_pdf(tmp_path):
 
 
 def test_t1_inspect_social_single_page_and_assess_fix_high_score_no_action(tmp_path):
-    card = make_social_card_html(tmp_path / "social_1080x1440.html", "单张竖屏 3:4 卡片不被 900px 切两半。")
+    (tmp_path / "delivery").mkdir()
+    card = make_social_card_html(tmp_path / "delivery/social_1080x1440.html", "单张竖屏 3:4 卡片不被 900px 切两半。")
     out_dir = tmp_path / "inspect_social"
     res = json.loads(run_cli("inspect", card, "--medium", "social", "--out-dir", out_dir).stdout)
     assert res["pages"] == 1, res
@@ -410,6 +412,7 @@ def test_t1_inspect_social_single_page_and_assess_fix_high_score_no_action(tmp_p
     # High-score dimensions (9 or 10) omit action; low-score dimension (7) supplies action -> accepted
     scores_ok = {
         "sheet_id": sheet_id,
+        "binding_id": res["binding_id"],
         "reviewer": "self",
         "round": 1,
         "disposition": "fix",
@@ -625,7 +628,9 @@ def test_t3_keynote_stage_four_condition_exemption_and_hard_fail_cases(tmp_path)
     geom_ok = rep_ok["boundary_checks"]["geometry_integrity"]
     assert geom_ok["passed"], geom_ok
     assert geom_ok["full_slide_rasters"] == 0
-    assert rep_ok["boundary_checks"]["editability_or_liveness"]["passed"]
+    inventory = rep_ok["boundary_checks"]["editability_or_liveness"]
+    assert inventory["passed"] is None and inventory["status"] == "UNAVAILABLE"
+    assert inventory["native_shapes"] >= 2 and inventory["full_slide_rasters"] == 0
     assert "B-geometry" not in ids(rep_ok)
 
     # 2) Unregistered (no assets manifest) -> hard fail

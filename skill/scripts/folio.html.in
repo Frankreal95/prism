@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>棱镜 · 选稿室</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;color:#202825;background:#e5e6df;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+button,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:transparent}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ed6932;outline-offset:1px}button[disabled]{opacity:.35;cursor:default}button:hover:not(:disabled){background:#e7e6db}
+[hidden]{display:none!important}header,nav,footer,#tabs,.flex,.line,.control{display:flex;align-items:center}
+body{display:grid;grid-template-rows:60px minmax(0,1fr) 54px}
+header,footer{background:#fffef9;gap:16px;padding:0 22px}
+header{border-bottom:1px solid #d6d6ce}footer{border-top:1px solid #d6d6ce}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;letter-spacing:2px;white-space:nowrap}
+.logo svg{width:31px;height:28px}.small{font-size:12px;color:#666860;letter-spacing:.02em}
+.flex{gap:7px}.line{gap:10px;flex-wrap:wrap}.mono{font:600 12px Menlo,monospace;letter-spacing:.06em}
+.push{margin-left:auto}h1{font-size:16px;font-weight:640;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header button,footer button,dialog button{border-radius:5px;padding:7px 11px;white-space:nowrap}
+button.primary,button.primary:hover:not(:disabled){background:#182e29;color:white;font-weight:600}
+#tabs{gap:6px;overflow-x:auto;max-width:58vw;padding:4px}
+#tabs button{min-width:46px;max-width:208px;overflow:hidden;text-overflow:ellipsis;font-weight:620;border:1px solid #dadbd1;padding:6px 14px}
+#tabs button[aria-pressed=true]{background:#1b302a;border-color:#1b302a;color:white}
+main{min-height:0;display:flex}aside{background:#fcfbf5;width:185px;flex:none;overflow:auto;border-right:1px solid #d2d4cb;display:flex;flex-direction:column;padding:16px 12px}
+aside button{display:flex;align-items:baseline;gap:11px;text-align:left;width:100%;padding:11px 8px;border-radius:5px;margin:2px 0}
+aside button span{font:500 11px Menlo,monospace;letter-spacing:.05em;color:#696960}
+aside button[aria-current=true]{color:#18412e;background:#dee8df;font-weight:660}
+aside button[aria-current=true] span{color:#18583e}
+aside small{display:block;margin:14px 7px 7px;color:#5f6660;font-weight:600;font-size:11px;letter-spacing:.12em}
+#stage{min-width:0;flex:1;position:relative;overflow:hidden}
+#plate{position:absolute;inset:0;display:grid;place-items:center}
+#plate img{position:absolute;display:block;width:100%;height:100%;object-fit:contain}
+#plate iframe{border:none;position:absolute;top:50%;left:50%;transform-origin:center;background:white}
+#plate iframe:not(.current){visibility:hidden}
+.preview-notice{width:min(440px,90%);margin:0;padding:22px 26px;border:1px solid #cbd0c5;border-radius:5px;background:#fffef9;color:#25372e;line-height:1.75}
+#pages{border-left:1px solid #d4d4c9;padding-left:10px}
+.ink{color:#18513f;text-decoration:underline;text-underline-offset:4px}
+#save{border:1px solid #c9cbc1}
+dialog{padding:27px 30px;border:none;max-width:min(540px,95vw);width:520px;border-radius:9px;background:#fffdf6;color:#162b25;box-shadow:0 15px 95px #14261d3b}
+dialog::backdrop{background:#111c18a8}
+dialog h2{margin:5px 0 14px;font:650 26px/1.35 "Songti SC",serif}
+dialog p{font-size:15px;line-height:1.8;white-space:pre-wrap}dialog .flex{margin:13px 0}
+dialog label{font-weight:580}
+dialog select,textarea{border:1px solid #cacbc2;border-radius:5px;padding:7px;background:white;min-width:0}
+dialog select{max-width:165px}
+#choice label{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #d5d6ce;padding:8px 0}
+textarea{width:100%;resize:vertical;margin:12px 0}
+#prompt{font-size:13px}#status{font-size:12px;color:#4d6355}
+#menu{font-size:15px}
+@media(max-width:980px){aside{width:154px}header,footer{gap:5px;padding:0 10px}.small.extra,#status{display:none}header button,footer button{padding:6px 8px}.logo{font-size:0;gap:0}}
+@media(max-width:710px){aside{position:fixed;inset:60px auto 54px 0;z-index:5;width:185px;box-shadow:8px 0 15px #151c1415}body{grid-template-rows:60px minmax(0,1fr) auto}footer{min-height:54px;flex-wrap:wrap;padding-block:6px}.mono.extra,h1{display:none}#tabs{max-width:70vw}#tabs button{min-width:34px;padding:5px 7px}#pages{padding-left:3px}}
+</style></head>
+<body>
+<header><div class="logo"><svg viewBox="0 0 36 30" aria-hidden="true"><path fill="#163c34" d="M0 29 17 0l5 8L10 29Z"/><path fill="#dd502c" d="m12 29 11-19 5 8-6 11Z"/><path fill="#efb632" d="m24 29 5-9 6 9Z"/></svg>棱镜</div>
+<button id="menu" aria-label="切换作品目录">☰ 目录</button><span id="position" class="mono extra"></span><h1 id="title"></h1>
+<span class="push small extra" id="label"></span><nav id="tabs" aria-label="作品版本"></nav>
+<button id="question">看题目</button></header>
+<main><aside id="rail"></aside><section id="stage" aria-label="当前作品"><div id="plate"></div></section></main>
+<footer><span class="mono" id="format"></span><span class="small extra" id="hint"></span>
+<div class="flex" id="pages"><button id="prev">上一页</button><span id="pageN" class="mono"></span><button id="next">下一页</button></div>
+<button id="restart">重新体验</button><span class="push" id="status" role="status"></span><button id="save">下载当前稿</button><button id="note">记取舍</button><button id="export">导出记录</button><button id="forward" class="primary">下一件　→</button></footer>
+<dialog id="brief"><h2 id="heading"></h2><p id="prompt"></p><p class="small">可直接切换版本。网页可在画面中操作，PPT 为渲染预览。原文件保留在下载件内。匿名看稿时，建议先看完再下载。</p><form method="dialog"><button class="primary">回到作品</button></form></dialog>
+<dialog id="ballot"><h2>留下这一次取舍</h2><div class="line"><select id="one" aria-label="第一件"></select>与<select id="two" aria-label="第二件"></select></div>
+<div id="choice"></div><textarea rows="2" id="why" aria-label="说明" placeholder="可选　保留什么，或在哪一步有损失？"></textarea>
+<div class="small">记录仅存在本页。刷新前可导出本地文件，不会更改作品或形成长期偏好。</div>
+<div class="flex"><button id="cancel">取消</button><button id="mark" class="push primary">记在本页</button></div></dialog>
+<script>
+const kit=/*PAYLOAD*/;
+const $=id=>document.getElementById(id),view=$('plate'),marks=new Map(),axes={art:'美术表现',task:'任务完成',overall:'综合偏好'};
+let n=0,idx=0,previous=1,page=0,all=kit.groups;
+function button(parent,title,act){const b=document.createElement('button');b.textContent=title;b.onclick=act;parent.appendChild(b);return b}
+function current(){return kit.assets[all[n].entries[idx].id]}
+function comparisonReady(g){return g.entries.length>1&&g.entries.every(e=>!kit.assets[e.id].preview_notice)}
+function counter(x){return String(x).padStart(2,'0')}
+function fit(){const f=view.querySelector('iframe.current');if(!f)return;const sc=Math.min(view.clientWidth/1440,view.clientHeight/900);f.style.transform='translate(-50%,-50%) scale('+sc+')'}
+new ResizeObserver(fit).observe(view);
+function nav(){
+ $('rail').replaceChildren();let last='';
+ all.forEach((g,i)=>{
+  const kind=kit.assets[g.entries[0].id].kind,tag=kind==='pptx'?'可编辑演示':kind==='html'?'交互作品':'平面作品';
+  if(tag!==last){const label=document.createElement('small');label.textContent=tag;$('rail').append(label);last=tag}
+  const b=button($('rail'),g.title,()=>{if(innerWidth<711)$('rail').hidden=true;openTask(i)});
+  const a=document.createElement('span');a.textContent=counter(i+1);b.prepend(a);b.setAttribute('aria-current',String(i===n))
+ })
+}
+function render(){
+ const a=current(),web=a.kind==='html',pages=a.pages||[];
+ [...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===idx)));
+ view.querySelectorAll('iframe').forEach(f=>f.classList.remove('current'));
+ view.querySelector('img')?.remove();
+ view.querySelector('.preview-notice')?.remove();
+ $('format').textContent=a.kind.toUpperCase();
+ const blocked=all[n].entries.some(e=>kit.assets[e.id].preview_notice);
+ $('hint').textContent=blocked?'有稿件未预览':web?'可直接操作':'原文件可下载';
+ $('pages').hidden=pages.length<=1;$('restart').hidden=!web;
+ $('pageN').textContent=(page+1)+' / '+pages.length;
+ $('prev').disabled=!page;$('next').disabled=page+1>=pages.length;
+ if(web){
+  let f=$('item-'+idx);
+  if(!f){
+   f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.id='item-'+idx;f.width=1440;f.height=900;f.title=all[n].title;
+   const policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; font-src data:; media-src blob: data:; form-action \'none\'; base-uri \'none\'">';
+   const s=new TextDecoder().decode(Uint8Array.from(atob(a.data),v=>v.charCodeAt(0)));
+   f.srcdoc='<!doctype html>'+policy+s.replace(/^\s*<!doctype[^>]+>/i,'');view.appendChild(f);
+  }
+  f.classList.add('current');fit()
+ }else if(a.preview_notice){
+  const notice=document.createElement('p');notice.className='preview-notice';notice.textContent=a.preview_notice;view.append(notice)
+ }else{
+  const img=document.createElement('img');img.alt=all[n].title;img.src=pages[page]||('data:image/'+(a.kind==='jpg'?'jpeg':a.kind)+';base64,'+a.data);view.append(img)
+ }
+ $('status').textContent=blocked?'本题暂不可记录取舍':[...marks.values()].some(r=>r.item===n+1)?'本题已记录':'';
+}
+function openTask(i){
+ n=i;idx=0;previous=1;page=0;view.replaceChildren();nav();
+ const g=all[n];$('title').textContent=g.title;$('position').textContent=counter(n+1)+' / '+counter(all.length);
+ $('tabs').replaceChildren();$('tabs').hidden=g.entries.length===1;
+ $('label').textContent=g.entries.length>1?(kit.blind?'匿名切换':'对照'):'';
+ g.entries.forEach((u,j)=>{const b=button($('tabs'),u.label,()=>{if(j!==idx){previous=idx;idx=j;page=0;render()}});b.title=u.label});
+ $('forward').hidden=all.length<2;$('forward').textContent=n===all.length-1?'回到首件　↺':'下一件　→';
+ $('note').hidden=g.entries.length<2;$('note').disabled=!comparisonReady(g);
+ $('export').hidden=!all.some(comparisonReady);
+ $('question').hidden=!g.prompt;render()
+}
+function save(bytes,name,type){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function choices(){
+ const l=$('one').value,r=$('two').value;
+ $('mark').disabled=l===r;$('choice').replaceChildren();
+ const past=marks.get(key());
+ for(const [k,title] of Object.entries(axes)){
+  const label=document.createElement('label');label.textContent=title;
+  const select=document.createElement('select');select.id=k;
+  for(const [v,txt] of [['skip','未判断'],[l,l],[r,r],['tie','相当'],['none','都不选'],['recognized','已认出来源']])select.add(new Option(txt,v));
+  select.value=past?.[k]||'skip';label.append(select);$('choice').append(label)
+ }
+ $('why').value=past?.note||''
+}
+function key(){return JSON.stringify([n,[$('one').value,$('two').value].sort()])}
+$('note').onclick=()=>{
+ if(!comparisonReady(all[n]))return;
+ for(const [id,j] of [['one',idx],['two',previous]]){
+  const s=$(id);s.replaceChildren();all[n].entries.forEach(e=>s.add(new Option(e.label,e.label)));s.selectedIndex=j;s.onchange=choices
+ }
+ choices();$('ballot').showModal()
+};
+$('mark').onclick=()=>{
+ if(!comparisonReady(all[n]))return;
+ const record={item:n+1,pair:[$('one').value,$('two').value],note:$('why').value};
+ for(const k of Object.keys(axes))record[k]=$(k).value;
+ marks.set(key(),record);$('ballot').close();render()
+};
+$('cancel').onclick=()=>$('ballot').close();
+$('export').onclick=()=>save(JSON.stringify({edition:kit.edition,records:[...marks.values()]},null,2),'取舍记录.json','application/json');
+$('save').onclick=()=>{const a=current();save(Uint8Array.from(atob(a.data),c=>c.charCodeAt(0)),all[n].title+'-'+counter(idx+1)+'.'+a.kind,'application/octet-stream')};
+$('menu').onclick=()=>{$('rail').hidden=!$('rail').hidden};
+$('forward').onclick=()=>openTask((n+1)%all.length);
+$('question').onclick=()=>{$('heading').textContent=all[n].title;$('prompt').textContent=all[n].prompt;$('brief').showModal()};
+$('restart').onclick=()=>{$('item-'+idx)?.remove();render()};
+$('prev').onclick=()=>{if(page){page--;render()}};
+$('next').onclick=()=>{if(page+1<current().pages?.length){page++;render()}};
+$('menu').hidden=all.length<2;$('rail').hidden=all.length<2||innerWidth<711;
+const start=Number(location.hash.slice(1));openTask(Number.isInteger(start)&&start>=1&&start<=all.length?start-1:0);
+</script></body></html>

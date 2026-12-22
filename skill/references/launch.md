@@ -4,7 +4,7 @@
 
 ## 0. 适用与退出条件
 
-用户明确要求滚动叙事、产品发布官网、沉浸揭示或逐幕拆解，选定叙事方向，或要求按有效 `storyboard.json` 构建或复验，均可触发。
+明确要求滚动叙事、产品发布官网、沉浸揭示、逐幕拆解或按有效分镜构建、复验时触发。
 
 以下任一项单独出现都不触发 Track C。
 `task=persuade`、深色底、Hero 图、产品页、`position: sticky`、有 `animation`、长页、`tone=precise`、发布会 PPT。
@@ -19,11 +19,18 @@
 - 哪一次核心变化，最能解释产品或主张的价值？
 - 最后一幕停驻时，观众应该记住什么？
 
-**自然文档流 + 局部 sticky 舞台**是 Track C 的正式架构。先排阅读顺序，再圈出需要连续镜头推演、拆解或锚点交接的段落。仅在这段（如中段声学拆解）挂载 `[data-prism-story]`，其 `acts` 共 2–12 幕（推荐 3–6 幕）。
+从能证明产品差异的素材出发。核对边缘、粗糙度、阴影、尺度与黑位。局部特写仍须可辨认。按目标屏检查裁切、同物一致性、状态反馈和可逆操作。全速正反向看过渡，逐帧定位问题，结尾回应开头。
 
-遇到价值主张、需要停留细读的规格参数或独立交互探索区，必须停止导演，回归稳定的自然文档流。单屏只讲一件事。最大字号给用户体验与核心主张，产品型号退居次位。探索项按需展开，默认屏只呈现入口与当前选择。
+### Brand Website Judgment Guide
 
-跨章节允许明暗呼吸，如深暗影棚 → 浅色大字规格 → 深色定格。`forbidden_polarity_flips` 默认 `true`，`D-stage-polarity` 只约束单个连续局部舞台内部的相邻幕。
+- 同一组首屏指标不要在四个及以上章节重复。后续用场景、结构或操作补充证据。
+- 状态或模式切换要展示真实差异，用对应实拍或可信渲染，禁用 CSS `hue-rotate` 冒充。
+- 单张平面图只支持推近、裁切与标注。多层爆炸剖视拆解需要分层素材或真实模型。
+- 滚动舞台首尾各留约 15% 的停留窗口，确保进入与退出时读得完。
+
+**可选连续舞台**　先排阅读顺序，只在连续镜头、拆解或焦点交接段使用局部 sticky 与 `[data-prism-story]`。分镜 2–12 幕，推荐 3–6 幕。规格和独立交互回归自然文档流。单屏一事，最大字号服从主次，探索项按需展开。
+
+跨章节允许明暗变化。默认 `forbidden_polarity_flips=true`，`D-stage-polarity` 只约束同一舞台相邻幕。
 
 ## 2. 锁定舞台与分镜
 
@@ -35,7 +42,7 @@ prism.py storyboard check storyboard.json \
   --lock storyboard.lock.json
 ```
 
-硬检查（任一失败退出码 `2`，不写 lock）：`S-schema`、`S-stage`、`S-act-id`、`S-range`、`S-hero`、`S-asset-ref`、`S-ground-conflict`、`S-motion-fallback`、`S-transition`。  
+硬检查（任一失败退出码 `2`，不写 lock）：`S-schema`、`S-stage`、`S-act-id`、`S-range`、`S-hero`、`S-asset-ref`、`S-ground-conflict`、`S-motion-fallback`、`S-transition`。
 软提示（仅记录于 `advisories`，退出码 `0`）：`S-short-act`、`S-repeat-enter`、`S-repeat-hero`、`S-act-count`、`S-no-continuity`、`S-repeat-transition`。
 
 锁定 `profile`、`driver`、`reduced_motion`、`stage`、`acts[].id/end/hero/enter/assets`、`transitions[].from/to/device/carrier/span`、`bookend` 与可选的 `pack_spec`。不锁 `acts[].intent` 与 `assets[].src`。变更方向须审阅 diff 后重锁。
@@ -68,9 +75,9 @@ CLI `--storyboard` 优先于 `brief.json` 中的引用。
 | 分层图 | 拆解 / 重组，主体轮廓作 carrier |
 | SVG 字标 | 字标缩放、描边、同轴交接 |
 
-**示范范式（非强制模板）**：Logo 放大 → 同轴 `rotateY` 翻转交接 → 回到产品定格。
+示范范式可用同轴 `rotateY` 交接。
 
-实现：`actTimeline(p, acts, transitions)` 返回每幕 `active/transitioning/inProgress/outProgress/v`；`v` 驱动透明度，`transitioning` 写 `data-transitioning`（`motion.css` 在转场窗内保持双幕可见）；仅 `active` 幕去掉 `inert`，交互所有者始终唯一。共享物体用 `carry(fromRect,toRect,t)` 插值。
+`actTimeline(p, acts, transitions)` 返回每幕 `active/transitioning/inProgress/outProgress/v`；`v` 驱动透明度，`transitioning` 写 `data-transitioning`（`motion.css` 在转场窗内保持双幕可见）；仅 `active` 幕去掉 `inert`，交互所有者始终唯一。共享物体用 `carry(fromRect,toRect,t)` 插值。
 
 ## 6. 逐幕验证
 
@@ -89,10 +96,8 @@ prism.py diagnose out.html \
 
 ## 7. 分镜盲审
 
-看首屏，按 `act_ids` 逐幕对照 `transitions/*.png` 边界胶片条，核对主角、叙事推进、光源与材质连续性、文字遮挡及极性跳变。按[导演卡](../cards/jobs-director.md)执行三问一票否决，任一答“否”禁止 ship。用 `inspect` 记录观察、页格与 `preserve` 项，返工时保留有效的辨识度做法。
+看首屏，按 `act_ids` 逐幕对照 `transitions/*.png` 边界胶片条，核对主角、叙事推进、光源与材质连续性、文字遮挡及极性跳变。仅在原创探索中参考[导演卡](../cards/jobs-director.md)追问题材特性，三问用于建议，不实行“三问一票否决”。以用户约定验收。用 `inspect` 记录观察、页格与 `preserve` 项，返工时保留有效的辨识度做法。
 
-## 8. 失败时降级
+## 8. 降级
 
-- 资产不足或身份漂移时，减少镜头数量与运动复杂度，优先保证单张高质量主视觉成立；
-- `sticky` 或滚动叙事不可达时，恢复普通文档流纵向分段；
-- 若分镜契约不再适合当前内容，主动更新 `storyboard.json` 并重新执行 `storyboard check --lock`，禁止静默绕过。
+素材不足则减镜头，舞台不可达则用自然流。契约变更须复核并重新锁定。

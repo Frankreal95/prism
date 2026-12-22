@@ -497,10 +497,11 @@ def test_gradient_zero_delta_is_not_studio_ambient():
 
 
 # ------------------------------------------------------------ 5. inspect --storyboard transition strips
-def test_inspect_storyboard_writes_transition_film_strips(tmp_path):
+def test_inspect_storyboard_writes_transition_film_strips(tmp_path, launch_bundle):
+    bundle = launch_bundle()
     out_dir = tmp_path / "inspect_out"
-    res = _cli("inspect", str(VALID_DARK / "index.html"),
-               "--storyboard", str(VALID_DARK / "storyboard.json"), "--assets", str(VALID_DARK / "assets.json"),
+    res = _cli("inspect", str(bundle / "index.html"),
+               "--storyboard", str(bundle / "storyboard.json"), "--assets", str(bundle / "assets.json"),
                "--viewports", "1280x720", "--out-dir", str(out_dir), env=_env(tmp_path))
     assert res.returncode == 0, res.stderr + res.stdout
     report = json.loads(res.stdout)

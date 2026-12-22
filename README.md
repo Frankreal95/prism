@@ -2,15 +2,23 @@
 
 **Give each subject a distinctive visual identity and keep slides editable.**
 
-Prism v4.9.2 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
+Prism v6.1.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
 Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
 
-[![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
-[![425 tests passing](https://img.shields.io/badge/tests-425%20passing-171717.svg)](tests/)
+[![v6.1.0](https://img.shields.io/badge/version-v6.1.0-171717.svg)](pyproject.toml)
+[![Regression tests](https://img.shields.io/badge/tests-pytest-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
 [简体中文](README.zh-CN.md) · [★ Star Prism on GitHub](https://github.com/Frankreal95/prism)
+
+## What's new in v6.1.0
+
+Choose modification, reference replication or original design. Run [doctor.py](skill/scripts/doctor.py) to check package integrity and use [Folio](skill/references/folio.md) to compare drafts. All eight hard boundaries remain in place. Scroll narratives check both stage and document assets.
+
+[Review receipts](skill/references/delivery.md) bind the delivery, inputs and renders. HTML review output defaults to a sibling directory. Supply `--reference` for replication or `--before` for modification. Re-render and review legacy scores.
+
+`machine_status` reports PASS, FAIL or UNAVAILABLE. The v5 `all_passed` flag means no hard failure was detected. Missing fact lists and PPTX editability inferred only from object counts remain unverified. Use `--require-complete` to return exit code 3 for UNAVAILABLE. Check appearance, interaction, exports and target-app editing separately.
 
 ## Install in 5 seconds
 

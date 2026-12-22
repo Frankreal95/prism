@@ -2,15 +2,23 @@
 
 **让人一眼认出题材，让每页幻灯片都能继续编辑。**
 
-Prism v4.9.2 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
+Prism v6.1.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
 生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
 
-[![v4.9.2](https://img.shields.io/badge/version-v4.9.2-171717.svg)](pyproject.toml)
-[![425 项测试通过](https://img.shields.io/badge/tests-425%20passing-171717.svg)](tests/)
+[![v6.1.0](https://img.shields.io/badge/version-v6.1.0-171717.svg)](pyproject.toml)
+[![回归测试](https://img.shields.io/badge/tests-pytest-171717.svg)](tests/)
 [![MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
 [![Claude Code · Codex · Gemini · Cursor](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor-171717.svg)](skill/SKILL.md)
 
 [English](README.md) · [★ 在 GitHub 给 Prism 点 Star](https://github.com/Frankreal95/prism)
+
+## v6.1.0 的变化
+
+按局改、参考复刻和原创分流。用 [doctor.py](skill/scripts/doctor.py) 自检随附文件，用[选稿工具](skill/references/folio.md)比较作品。八项硬边界继续生效，滚动叙事同时核对舞台和文档素材。
+
+[审阅](skill/references/delivery.md)绑定交付目录、输入与渲染图。HTML 默认把审阅目录放到交付目录旁。复刻提供 `--reference`，局改提供 `--before`。旧评分须重新绑定并审阅。
+
+`machine_status` 取 PASS、FAIL 或 UNAVAILABLE。v5 的 `all_passed` 仅表示未检出硬失败。缺事实清单、仅盘点 PPTX 对象时，相关检查记为未核实。加 `--require-complete` 可让 UNAVAILABLE 返回退出码 3。视觉、功能、导出和目标应用编辑性各自核验。
 
 ## 5 秒安装
 

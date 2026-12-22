@@ -305,7 +305,8 @@ def test_reflex_alternative_triggers(tmp_path, html, rule):
 
 @pytest.fixture
 def review(tmp_path):
-    html = tmp_path / "study.html"
+    (tmp_path / "delivery").mkdir()
+    html = tmp_path / "delivery/study.html"
     html.write_text("""<style>*{margin:0}body{font:22px Arial,sans-serif}section{height:900px;background:#194457;color:white}
       section+section{background:#ccdfef;color:black}</style><section><h1>Water depth</h1><p>Daily measurements</p></section>
       <section><p>Methods and instruments</p></section>""")
@@ -316,6 +317,8 @@ def review(tmp_path):
 
 def scores(report, doc_path, disposition, number=8, **fields):
     doc = {"sheet_id": report["sheet_id"], "reviewer": "blind", "round": 1, "disposition": disposition,
+           "binding_id": report["binding_id"],
+           "final_independent_pass": disposition == "ship" and number >= 9 and fields.get("brand_swap_passed", True),
            "preserve": ["Keep the sounding profile aligned with the depth readings."], "brand_swap_passed": True,
            "dimensions": {d: {"score": number, "evidence": [{"cell": "C2", "page": 1,
                            "observation": "The depth profile and its caption share a column.",

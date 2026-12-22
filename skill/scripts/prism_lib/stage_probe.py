@@ -632,6 +632,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
       assetSnapshots.push({
         id: a.id,
         mounted: false,
+        in_stage: false,
         decoded: false,
         load_failed: false,
         visible: false,
@@ -720,7 +721,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
         caption_text: captionText,
         is_canvas: tIsCanvas,
         is_background: tIsBg,
-        in_stage: !!(pin && pin.contains(targetEl)) || !!(root && root.contains(targetEl)),
+        in_stage: root ? root.contains(targetEl) : !!targetEl.closest('[data-prism-stage],[data-act]'),
       });
     }
   }
@@ -936,7 +937,7 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
   const gradientElements = [];
   for (const el of document.querySelectorAll('*')) {
     const bgImg = css(el).backgroundImage || '';
-    if (!/gradient\(/i.test(bgImg)) continue;
+    if (!/gradient\(/i.test(bgImg) || css(el).backgroundClip === 'text' || css(el).webkitBackgroundClip === 'text') continue;
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1 || effOpacity(el) <= 0) continue;
     gradientElements.push({
@@ -974,6 +975,8 @@ _COLLECT_DOM_SNAPSHOT_JS = r"""({assets, rootSel, pinSel}) => {
 
 _JUMP_CONTROLS = """
   a[href^="#"]:not([href="#"]),
+  [aria-haspopup="dialog"], [command="show-modal"], [onclick*="showModal("],
+  :is(button,a,[role="button"])[aria-controls]:not([aria-expanded]),
   :is(button,a,[role="button"],[role="link"]):is([data-jump],[data-target],[aria-current]),
   :is(nav,[role="navigation"]):has([aria-current]) :is(button,[role="button"])
 """
@@ -1057,6 +1060,53 @@ _READ_STABILITY_JS = r"""async ({ref, fromY, rootSel, pinSel, timeoutMs, distanc
 }"""
 
 
+def _dialog_observation(page, control, timeout_ms):
+    """Exercise the actual dismissal path before another click can hit the backdrop."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    modal = page.locator("dialog[open]:visible").last
+    announced = control.evaluate("""el => el.matches('[aria-haspopup="dialog"],[command="show-modal"],[onclick*="showModal("]') ||
+        document.getElementById(el.getAttribute('aria-controls'))?.matches('dialog')""")
+    if not modal.is_visible():
+        if not announced:
+            return None
+        try:
+            modal.wait_for(state="visible", timeout=timeout_ms)
+        except BrowserTimeout:
+            return {"status": "dialog_not_opened", "dialog_opened": False,
+                    "dialog_closed": False, "focus_returned": False}
+    dialog = modal.element_handle()
+    page.keyboard.press("Escape")
+    try:
+        page.wait_for_function("el => !el.open || !el.isConnected", arg=dialog, timeout=min(300, timeout_ms))
+    except BrowserTimeout:
+        close = dialog.query_selector(
+            'form[method="dialog"] button:not([type="button"]), [command="close"], [data-close], '
+            'button.close, button[aria-label*="close" i], button[aria-label*="关闭"], '
+            'button:text-is("Close"), button:text-is("关闭")')
+        if close:
+            try:
+                close.click(timeout=timeout_ms)
+                page.wait_for_function("el => !el.open || !el.isConnected", arg=dialog, timeout=timeout_ms)
+            except BrowserTimeout:
+                pass
+    closed = dialog.evaluate("el => !el.open || !el.isConnected")
+    focused = False
+    if closed:
+        try:
+            # Hash navigation and close handlers may move focus on the following frame.
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            page.wait_for_function("el => document.activeElement === el", arg=control, timeout=timeout_ms)
+            focused = True
+        except BrowserTimeout:
+            pass
+    else:
+        # Record a broken dismissal, then unblock the remaining probes.
+        dialog.evaluate("el => el.close()")
+    return {"status": "dialog_verified" if focused else "dialog_focus_lost" if closed else "dialog_not_closed",
+            "dialog_opened": True, "dialog_closed": closed, "focus_returned": focused}
+
+
 def _probe_read_stability(page, root_sel, pin_sel, timeout_ms):
     """Click local navigation last, outside the timeline/coverage and polarity samples."""
     from playwright.sync_api import TimeoutError as BrowserTimeout
@@ -1067,6 +1117,9 @@ def _probe_read_stability(page, root_sel, pin_sel, timeout_ms):
             break
         jump = control.evaluate(r"""el => {
           const href = el.getAttribute('href');
+          if (!href && el.hasAttribute('aria-controls') &&
+              !el.matches('[data-jump],[data-target],[aria-current],[aria-haspopup="dialog"],[command="show-modal"],[onclick*="showModal("]') &&
+              !document.getElementById(el.getAttribute('aria-controls'))?.matches('dialog')) return null;
           if ((href && !href.startsWith('#')) || el.matches('[download],[target="_blank"],:disabled,[aria-disabled="true"]') ||
               (el.form && el.type !== 'button') || el.closest('[inert]') ||
               !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) return null;
@@ -1080,6 +1133,10 @@ def _probe_read_stability(page, root_sel, pin_sel, timeout_ms):
             control.click(timeout=timeout_ms)
         except BrowserTimeout:
             samples.append({**jump, "status": "click_timeout"})
+            continue
+        dialog = _dialog_observation(page, control, timeout_ms)
+        if dialog is not None:
+            samples.append({**jump, **dialog})
             continue
         observation = page.evaluate(_READ_STABILITY_JS, {
             "ref": jump["ref"], "fromY": from_y, "rootSel": root_sel, "pinSel": pin_sel,

@@ -1,136 +1,105 @@
 ---
 name: prism
+metadata:
+  version: "6.1.0"
 description: >-
   Anti-slop design for native editable PPTX (PowerPoint, Keynote), HTML dashboard, executive report, SVG poster, interactive instrument, kinetic motion. OKLCH palettes and WCAG checks.
   棱镜设计引擎。按材料与受众设计可编辑 PPT、交互 HTML、海报、交互仪器与动效，配色、像素体检、场景诊断与独立盲审。触发：升级 PPT 质感、框架级 HTML、bolder、quieter、distill、recast、recolor、adapt。
 ---
 
-# Prism（棱镜）v5.0 · Amplifier, Never a Cage
+# Prism（棱镜）v6.1 · 设计与交付
 
-八项硬边界见 Node 4。按用户要求、品牌、读者任务与媒介取舍。融合、重构或推翻透镜须写理由。
+先确定读者要看懂什么、完成什么，核对交付尺寸、应用、锁定内容、事实与资产。按用户目标选择方法，已有好稿先留可还原副本。只读意见、构思和取消请求不触发制作。
 
-`prism.py` 即 `python3 "$PRISM/scripts/prism.py"`（`PRISM`=技能目录），输出 JSON。`PRISM_HOME` 默认 `~/.prism/`。
+## Node 0 · 按意图分流
 
-## Node 0 · 分诊与能力探测
+- **modify 局改**。冻结同状态改前图，列出可改区域和不变量。只动指定对象，复查周边重排与其他状态。
+- **replicate 复刻**。冻结参考、尺寸、像素比、状态与授权素材。同尺寸叠图比主轮廓、网格、文字基线、光影与操作，注明替代与偏差。复刻和局改按保真审阅。
+- **original 原创**。参考只作启发时从材料里找一个独有动作或证据。换掉题材仍通用时再想一个方向。网页、发布叙事、演示可分别选 web、launch、deck。混合任务按区域分流，守住局改范围。
 
-| 轨道 | 触发 | 做法 |
-|---|---|---|
-| **S 外科微调** | 局部或精修动词 | 跳开题与 `lookup`，保原设计系统，只复验受影响区 |
-| **M 标准构建** | 默认 | Node 1→6 |
-| **X 方向比选** | “挑方向”或重磅 0→1 | 3 个真实首屏同屏对比，`compare` 防换皮，选定再做 |
-| **R 只读审片** | 体检、评审 | `diagnose` 后实看同查询 HTML 首屏与中段（40%）截图，查吸顶、文字、面板下沿再 `inspect` |
-| **E 原位升维** | 结构化 PPTX/HTML，`baseline_triage.recommended_track == "elevate_in_place"` 或已有空间流/泳道/语义色 | Render-First 渲原页 PNG 实看再规划。原位改 `Presentation(src.pptx)` 或 DOM。**保空间拓扑、泳道流向、密度与语义色，重塑层次、页眉、色板、组件。禁空白重建、拆骨、换皮。** |
-| **C Launch** | 明确要求滚动叙事、逐幕产品揭示 | 按[分镜](references/launch.md)先锁舞台、幕序与素材包再构建；逐幕安检和盲审。普通网页、研报、仪器不触发 |
+| 轨道 | 用法 |
+|---|---|
+| **S 精修** | 局改保原设计系统，跳过开题与检索。bolder 增反差、quieter 收装饰、distill 减字、recast 换主角、recolor 换色、adapt 导出 |
+| **M 标准** | 按需走 Node 1–6 |
+| **X 比选** | 用同一真实片段比较不同观看或操作方式，按需用 compare 和[本地选稿](references/folio.md) |
+| **R 只读** | 体检后实看同查询 HTML 首屏与中段截图，查吸顶、文字、面板下沿 |
+| **E 原位升维** | elevate_in_place 先 Render-First 看 PNG，再就地改 Presentation(src.pptx) 或 DOM。保空间拓扑、泳道、密度与语义色，禁空白重建 |
+| **C Launch** | 明确要求产品发布叙事或逐幕揭示，读[观看路径](references/launch.md)。仅连续舞台用分镜契约 |
 
-精修动词：`bolder`（放大反差）、`quieter`（收敛装饰）、`distill`（减字删框）、`recast`（换主角形态）、`recolor <A|B|C>`（只换 `--p-*`）、`adapt <social|print>`（导出社媒 PNG/打印 PDF）。
+下文 `prism.py` 指 `python3 "$PRISM/scripts/prism.py"`，PRISM 指技能目录。先按需用同目录 doctor.py 与 `prism.py env` 查能力、素材路由与水印。PRISM_HOME 默认为 `~/.prism`。
+
+## Node 1 · 材料与方向
+
+盘点数字、单位、分母、期间、出处、冲突与例外。`extract-ir <input> --out ir.json` 提取数字行，其余回原件核对。区分示意、未知和实证。用户未定方向时，可试最难的片段，不凑版本数。需要灵感才读[开题](references/start.md)、[案例](references/cases.md)或可选[场景](references/scenes.md)。
 
 ```bash
-prism.py env # 依赖、宿主、生图路由与水印提示
-prism.py pref set image_provider host  # host | local-image | licensed | unset
-prism.py palette --brief brief.json [--medium live|static|print|projector|social] [--k auto|2|3|4] [--anchor "#HEX"] --swatch swatch.html
-prism.py palette --from <pptx|html|img|url> [--medium social] --swatch swatch.html
-prism.py deconstruct <img|html|url> [--grid g.png] [--pick x,y]
-prism.py adapt <social|print> out.html --out out.png [--size 1080x1440] [--grayscale]
+prism.py palette --brief brief.json --swatch swatch.html
+prism.py palette --from <pptx|html|img|url> --swatch swatch.html
+prism.py deconstruct input.png --grid grid.png --pick 20,40
+prism.py adapt social out.html --out out.png --size 1080x1440
 ```
 
-`image_route` 依次用偏好、宿主、local-image、授权真图。`watermark_caution` 非空查水印。`--medium` 通用 `palette/lookup/diagnose/inspect/verify`（与 `--axes medium=` 冲突报错）。
+按品牌选 `--anchor`，核 2–4 色的对比度、灰度与色盲表现。live、static、print、projector、social 共用 `--medium`。
 
-## Node 1 · 盘点、Reframe、色系、一次选择
-
-海报 SVG、交互仪器、动效与高密简报参看 [艺术指导](references/art-direction.md)：80% 精力投入宏观构图、明暗张力与媒介原生图形细节，保 <3 秒品类直觉，忌机械禁令与说明书化平铺；CLI 按需辅助，收尾跑一次安检。
-
-1. 盘点条款、图表、出处、单位、分母、截点、冲突与例外。`extract-ir <input> --out ir.json` 抓数字行，余从原件补。
-2. 仅在意图含糊或缺动作时 Reframe。brief 记动作、机制、证据、轴与 `unknowns`，对外用白话。
-3. `palette --swatch` 出 A 浅底互补（推荐）/ B 纸底宝石 / C 深墨（打印、投影用白）。2–4 色核对比度、灰度、色盲。品牌用 `--anchor`，重配用 `--from`。方案或 `palette_k` 入 brief。
-4. 仅 0→1、无品牌/锚色/参考、未授权直接做且宿主能等时，给 2–3 个方向 × A/B/C 色卡，标推荐。否则按推荐做。
-5. 开头四行写主角与动作、模式与方向、色系与字体、来源与未知。
-6. Persuade 路演抓记忆点，Operate 工作台首屏可操作，Read 研报每行 60–72ch 可溯源，Experience 图解突出主视觉。A4/公文选 print，投影选 projector，社媒选 social。
-
-## Node 2 · 双轨骨架 → 因果检索 → 防撞脸
+## Node 2 · 先定读者动作，再检索
 
 复杂 0→1、buy-side 或 `Operate` 先用 Forge 脚本复算，分长期与近端赔率，将 `facts`、`unknowns`、Kill-Switches（`kill_switches`）锁进 `brief.json`。
 
-用[导演卡](cards/jobs-director.md)提炼主张、比选创意、做减法。按读者动作定顺序、同屏依据与交互，再检索（**可零透镜**）。定量标题须有依据。
-
-- 专业高密保留证据链。少字传播用真图或矢量（`html-social-*` 锁 3:4 安全区）。缺数列入 `unknowns`，禁编造。
-
-```json
-{"reader":{"action":"决定能否动用资金","success":"指出缺的数字","decision_basis":"两期余额与第七条"},
- "axes":{"audience":"exec","task":"decide","medium":"print"},"palette_k":2,
- "evidence":{"has_start_end_baseline":"余额表第 1、8 行"},
- "facts":[{"id":"restriction","value":"动用前须书面同意"}],"unknowns":["受限金额"]}
-```
-
-轴：`audience` exec·operator·expert·public｜`task` decide·scan·explore·learn·persuade｜`medium` live·static·print·projector·social｜`density` sparse·medium·dense｜`session` glance·read·daily｜`tone` warm·neutral·precise。
+按需用[导演卡](cards/jobs-director.md)比较创意与直接展示的得失。定量标题须有依据。高密简报、仪器、海报和动效可读[艺术指导](references/art-direction.md)。读者动作决定同屏依据与交互。
 
 ```bash
-prism.py lookup --surface ppt --brief brief.json [--medium projector] [--track fresh|elevate_in_place] --intent "balance change"
-prism.py lookup --surface html --axes "task=decide,medium=social" [--flags no_drivers] [--brand keynote-signal]
-prism.py lookup --explain <id> # 机制、工艺、R1–R6、D-*、R-*、hard:<check>、透镜卡、brand:<name>
+prism.py lookup --surface ppt --brief brief.json --track elevate_in_place
+prism.py lookup --surface html --axes "task=decide,medium=live"
+prism.py lookup --explain <id>
 ```
 
-- 输出 <2048 B，含 ≤3 机制、0–2 透镜、品牌摘要、`resolved`、`craft_directives`（≤6 条 v4.5 工艺），余列 `omitted`。
-- `evidence` 键对应卡片 `applicable_when`，全获支持才入选；`--flags` 排除始终生效。
-- 内置 `editorial-research`、`institutional-equity`、`obsidian-precision`、`keynote-signal`。读取或自定义 `brands/*.yaml`。账本近 3 条同底色附 `avoid_recent`。
+v4.5 的 `craft_directives` 按需采用，可零透镜。品牌见 `brands/*.yaml`，含 `editorial-research`、`institutional-equity`、`obsidian-precision`、`keynote-signal`。用 `compare` 核实原创方案是否仅换皮。
+
+## Node 3 · 原生构建
+
+- PPT 优先原生文本、表格、图表，逐 run 声明 Latin 与 East Asian 字体，讲稿进备注。Keynote 无字底图登记为 stage，上叠原生遮罩、标题和矢量引线。用 check_core.py 对照独立清单，目标应用逐页改、存、重开。
+- HTML 用语义元素和真实输入输出。色绑 `--p-ground/surface/ink/muted/line/focal/c*`。大面用 -vivid，图形用 -graphic。点击控件用 `--p-action`、`--p-focus-ring`、`--p-disabled-*`，升层用 `--p-shadow-*`。打印去阴影。
+- Read / Operate 保留结论、机制、证据、影响和未知，术语首现附白话释义。正文禁强撑整屏，图表避免跨页。首屏关键文字静止可读，减弱动态和打印有完整终态。
+- 人物、现场证据用授权真图并署名。数量与因果用原生图表。产品佩戴/场景可用授权或生成图并注“示意”，禁可识别真人肖像背书/名人相似/占位框。详见[制作与核验](references/studio.md)。
+
+## Node 4 · 交付前硬失败清零
+
+**八项硬边界不可豁免。** 修后重跑，硬失败清零、major 修复或有据豁免才交付。未核实项单列，必要检查缺失不能宣称通过。
+
+| 边界 | 核对内容 |
+|---|---|
+| `B-facts` | 清单在可见正文或指定 notes 命中，另核来源与口径 |
+| `B-contrast` | 正文 4.5:1、大字 3:1，压图字测实际像素 |
+| `B-geometry` | 无越界、遮挡或可见文字碰撞 |
+| `B-liveness` | PPTX 核心对象可编辑，HTML 逐控件实操，先改值再重置 |
+| `B-viewport` | 目标视口无横溢且居中 |
+| `B-sticky-seam` | 非打印长页中段相邻吸顶栏缝隙 ≤2px |
+| `B-assets` | 来源、署名、示意图注、叠字与分幕曝光，轮播未测项另验 |
+| `B-hidden-at-rest` | 内容默认可见，首屏静止不透明度 ≥0.85 |
 
 ```bash
-prism.py ledger add out.html [--project P] [--mode Persuade] # 交付后记指纹，另有 list/check
-prism.py compare a.html b.html c.html # Track X 两两比对
+prism.py diagnose delivery/index.html --brief brief.json --assets assets.json --out diagnosis.json
+prism.py diagnose out.html --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
+prism.py verify out.pptx --facts facts.json
 ```
 
-指纹取 1440×900 首屏。OKLab 色距 `<0.06` 同色，32×20 边缘相关 `>0.75` 同骨。`is_reskin` 或 `is_clone` 为真即重搭。
+`machine_status` 仅指机器检查。未供事实清单、未实测编辑性记 UNAVAILABLE。文本匹配只查覆盖。视觉、功能和导出另验。`all_passed` 仅表示未发现硬失败。
 
-## Node 3 · 构建与 Craft Floor
+诊断建议包括 D-font-fallback、D-placeholder-box、D-scroll-clip、D-chrome-chroma、D-copy-hygiene、D-transition-all、D-overlay-overscroll。用 `--waive ID:理由` 记录取舍，R-* 理由至少 24 字符且不复用。
 
-- **双媒介原生**。PPT 原生文本、表格、图表，逐 run 声明 Latin 与 East Asian 字体，讲稿进备注。HTML 证据用语义元素，控件有真实输入输出。
-- **Track 3 Keynote**。发布会 PPT 生成无字底图，`assets` 记 `role="stage"`。留白，禁伪 UI。叠原生 `a:gradFill` Scrim、可编辑标题和矢量引线（`ppt-keynote-hero-stage` / `ppt-keynote-spec-anchor`）。
-- **层次先于套娃框**。鼓励大色块英雄区、明暗对比带与专题技术图解，仅避免无意义多层卡套卡。定制 `::selection`、`scrollbar-color`、`tabular-nums`。
-- HTML色绑`--p-ground/surface/ink/muted/line/focal/c*`(大面`-vivid/-vivid-ink`,图形`-graphic`),正负色另设。`--p-action`(`-ink/-hover/-active`,`--p-focus-ring`,`--p-disabled-*`)仅点击控件。升层`--p-shadow-*`,打印无阴影。状态签禁数字上标,灰度可读。
-- `Read`/`Operate` 正文答结论→机制→证据→影响→边界与未知，术语首现附白话释义。
-- 正文块禁 `min-height:100vh/900px`，`<figure>` 用 `break-inside:avoid`，首屏标题与正文禁从 `opacity<1` 渐入。
-- 标题/正文/数据各列主字体 → 三平台 CJK → 通用族。动画仅用 `prefers-reduced-motion: no-preference`，`@media print` 还原终态，见 `cards/motion.css`。
-- 人物/物件/现场用授权真图并署名，数量/因果用原生图表/SVG，氛围/舞台按 `image_route` 生成并注“示意”。产品佩戴/场景可用授权或生成图并注“示意”，禁可识别真人肖像背书/名人相似/占位框。
-- `diagnose` 连报 2 轮同类结构问题或宿主看不到图，改逐屏截图核对。
+交互 `Operate` HTML 在 `diagnose` 后跑 **Forge 3-Proof UI Audit Gate**。验 overlay tab-order、filter/close 后 focus return、`aria-live`。每条缺陷给 Contract + Runtime + Single Deterministic Correction，去重后每次最多修 3 条（Cap-3），用同探针复验。
 
-## Node 4 · `diagnose` 安检
+## Node 5 · 审阅实物
 
 ```bash
-prism.py diagnose out.html --brief brief.json [--medium social] [--assets assets.json] [--viewports 1440x900,1920x1080,1512x982] --out diagnosis.json
-prism.py diagnose 'out.html?view=grid' --query 'tab=2' --locale-currency 'BR:BRL/R$,MX:MXN'
-prism.py verify out.pptx --facts facts.json [--medium print]   # 只要硬边界
+prism.py inspect delivery/index.html --out-dir audit
+prism.py inspect --scores audit/scores.json
 ```
 
-**硬边界（不可豁免，失败码 1）**：`B-facts` 事实覆盖｜`B-contrast` 正文 4.5:1、大字 3:1、压图字实测｜`B-geometry` 溢出遮挡，碰撞按裁剪后可见文字测｜`B-liveness` PPTX 原生对象、HTML 逐控件操作，先改值再重置｜`B-viewport` 三视口无横溢且居中｜`B-sticky-seam` 非打印长页中段相邻吸顶栏缝隙 `<= 2px`｜`B-assets` 署名、示意图注、无占位｜`B-hidden-at-rest` 内容默认透明或首屏静止不透明度 <0.85。
+HTML 交付目录独立，审阅目录放在外部。复刻加 `--mode replicate --reference ref.png`，局改加 `--mode modify --before old.png`。看原尺寸画面和联系表，按页格写证据、改法与 preserve。原创换牌测试须明确记录。评分绑定交付文件、输入与渲染，变化后重审。
 
-**AI 味反射（HTML，可豁免）**：`R-eyebrow` 宽字距大写眉标｜`R-template-punct` 中点串/尾箭头/装饰圆点｜`R-accent-word` 标题单词换色/斜体｜`R-nonseq-num` 非步骤 01/02/03｜`R-nested-card` 卡套卡、同款卡 ≥6 或圆角 >3 档｜`R-crowded-head` 标题贴上块｜`R-mono-costume` 非代码用等宽｜`R-claude-default` 无品牌落入暖纸+衬线+陶土｜`R-sibling-clone` 与账本近 3 条色骨皆同。
-
-**诊断**：major:`D-motion`,`D-cjk-fonts`,`D-font-fallback`,`D-placeholder-box`(豁免虚线槽/`aria-hidden`),`D-step-order`;minor:`D-scroll-clip`,`D-chrome-chroma`,`D-copy-hygiene`,`D-transition-all`,`D-overlay-overscroll`。`palette_k`放宽`D-hue-noise`至`max(3,k+2)`。
-
-- `--waive ID:理由` 可重复。`R-*` 理由 ≥24 字符、含实词、不复用。`B-*` 禁豁免。
-- 事实默认 `scope: "visible"`，讲师提示写 `"scope": "notes"`；支持 `value`/`text`/`must_include`（同区，可含 `{"regex":"…"}`）。static/print/projector/social 的控件记不适用。
-- 素材清单：`{"assets":[{"id":"p1","kind":"licensed","role":"evidence","license":"CC BY 4.0","credit":"摄影者"}]}`，生成图写 `"kind":"generated","role":"concept|stage","caption":"示意"`；`id` 对 HTML id/`data-asset` 或 PPTX 形状名。
-- 修后重跑，硬失败清零、major 修或豁免才交付，三轮未解 major 列待办。
-
-交互 `Operate` HTML 在 `diagnose` 后跑 **Forge 3-Proof UI Audit Gate**。验 overlay tab-order、filter/close 后 focus return、`aria-live`。每条缺陷给 Contract + Runtime（浏览器实测）+ Single Deterministic Correction。回查源码去重，最多修 3 条（Cap-3），同探针和 `diagnose` 复验。
-
-## Node 5 · 独立盲审 `inspect`
-
-```bash
-prism.py inspect out.html --brief brief.json [--medium social] --out-dir inspect_out
-prism.py inspect --scores inspect_out/scores.json
-```
-
-接触表顶部 480px 缩略图，下方逐页 A–H×1–6 网格（HTML 每 900px，打印按 PDF 分页，PPTX 经 LibreOffice）。`page_facts` 给空白率与字数。
-
-缩略图 3 秒写主角与矛盾。换牌至无关行业仍成立则 `brand_swap_passed=false`。`hook/narrative/typography/contrast/finish` 各 0–10 分，附页格、观察、改法。`narrative` 按 5 环，有释义不扣术语分。大片空白和截断 `<figure>` 计入 `finish`。
-
-- `preserve` 必填 1–2 条返工须保的辨识度做法。
-- `disposition` 为 `ship`（≥42/50 且换牌通过）｜`fix`（按页格返工，保 preserve）｜`rebuild`（<30、换牌失败或模板化，重搭）｜`recapture`（截图异常，不耗轮次）。
-- 制作者填 `reviewer: "self"`，独立审阅者填 `"blind"`。仅 `status: independent_pass` 通过，最多两轮。
+ship 至少 42/50。明确独审通过才填 final_independent_pass，工具无法证明独立性。返工选 fix 或 rebuild，失真选 recapture。两轮未解交人工。详见[交付](references/delivery.md)与[匿名比较](references/review.md)。
 
 ## Node 6 · 交付与反馈
 
-1. 首行报结果，次行报安检与盲审。
-2. 列完成项、未核实项与待办。
-3. 末尾 ≤3 条下一步，第 1 条标 `[推荐]`，写所得与代价。回编号或动词进 Track S。
-4. 交付 HTML 后 `ledger add`。用户明示稳定偏好才 `pref add "原话" --scope <范围>`。
+列出结果、安检、独审、未知与待办。已有文件默认另存。偏好与账本按授权使用 `pref`、`ledger`，不自动外发、发布或改变宿主配置。

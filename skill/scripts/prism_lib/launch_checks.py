@@ -139,6 +139,19 @@ def _check_asset_provenance(asset, caption_texts):
     return reasons
 
 
+def merge_asset_checks(document, stage):
+    """An initial miss can be resolved by a later mount, never by ignoring document failures."""
+    mounted = {s["id"] for s in stage["states"] if s["mounted"]}
+    issues = [i for i in document["issues"]
+              if not (i["issue"] == "asset_not_found" and i["id"] in mounted)]
+    issues.extend(stage["issues"])
+    return {"passed": not issues, "checked": document["checked"], "issues": issues,
+            "overlays": document["overlays"] + stage["overlays"],
+            "states": document["states"] + stage["states"],
+            "scopes": [{"scope": "document", "images": len(document["states"])},
+                       {"scope": "stage", "checked": stage["checked"]}]}
+
+
 def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete=None):
     """Evaluate B-assets across all sampled states, separating registered/mounted/decoded/exposed."""
     if scan_complete is None:
@@ -153,6 +166,7 @@ def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete
         aid = asset["id"]
         expected_acts = expected_map.get(aid, [])
         mounted = False
+        outside_stage = False
         decoded = False
         load_failed = False
         exposed_anywhere = False
@@ -165,6 +179,9 @@ def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete
         for snap in snapshots:
             for item in snap.assets:
                 if item["id"] != aid:
+                    continue
+                if item.get("in_stage") is False:
+                    outside_stage = True
                     continue
                 if item.get("mounted"):
                     mounted = True
@@ -191,6 +208,8 @@ def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete
                         for aa in snap.active_acts:
                             exposed_acts.add(aa)
 
+        if not mounted and not expected_acts and outside_stage:
+            continue  # Other document assets are outside the sampled timeline.
         asset_reasons = []
         if not mounted:
             asset_reasons.append("asset_not_found" if scan_complete else "exposure_unverified")
@@ -227,6 +246,7 @@ def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete
         status = "pass" if not asset_reasons else "fail"
         states.append({
             "id": aid,
+            "scope": "stage",
             "registered": True,
             "mounted": mounted,
             "decoded": decoded,
@@ -243,8 +263,9 @@ def check_assets_multistate(probe_result, assets, storyboard=None, scan_complete
 
     return {
         "passed": not issues,
-        "checked": len(assets or []),
-        "issues": issues,
+        "scope": "stage",
+        "checked": len(states),
+        "issues": [dict(i, scope="stage") for i in issues],
         "overlays": [],
         "states": states,
     }

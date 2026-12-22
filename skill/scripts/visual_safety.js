@@ -119,6 +119,7 @@
   }
 
   let dotCount = 0;
+  const stateful = '[aria-pressed],[aria-selected],[role="tab"]';
   const bullet = s => /^["']?[•·●◦∙]["']?$/.test(s);
   const dotShape = s => parseFloat(s.width) > 0 && parseFloat(s.width) <= 12 &&
     Math.abs(parseFloat(s.height) - parseFloat(s.width)) < 2 && parseFloat(s.borderRadius) > 0 &&
@@ -129,6 +130,9 @@
          [...e.children].every(child => css(child).display.startsWith('inline'))) ||
         (e.matches('a[href],a[onclick],button:enabled') && !e.closest('[inert],[aria-disabled="true"]') &&
          text.endsWith('→'))) hit('R-template-punct', label(e));
+    const control = e.closest(stateful);
+    if (control && (control.closest('[role="group"],[role="tablist"]') ||
+        control.parentElement?.querySelectorAll(':scope > :is(' + stateful + ')').length > 1)) continue;
     const before = getComputedStyle(e, '::before'), first = e.firstElementChild;
     if (bullet(before.content) || (before.content === '""' && dotShape(before)) ||
         (first?.matches('span') && (bullet(first.textContent.trim()) || (!first.textContent.trim() && dotShape(css(first))))))

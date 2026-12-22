@@ -147,9 +147,14 @@ def render_pages(path, brief, work, launch_chromium, word_counts=None, viewports
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
-            page = browser.new_page(viewport={"width": vw, "height": vh}, device_scale_factor=1, reduced_motion="reduce",
+            page = browser.new_page(offline=True, viewport={"width": vw, "height": vh}, device_scale_factor=1, reduced_motion="reduce",
                                     service_workers="block")
             missing = []
+            from urllib.parse import urlsplit, unquote
+            def local_request(req):
+                if req.url.startswith("file:") and not Path(unquote(urlsplit(req.url).path)).resolve().is_relative_to(path.parent):
+                    missing.append("outside delivery folder")
+            page.on("request", local_request)
             page.on("requestfailed", lambda req: missing.append(req.resource_type) if req.resource_type in
                     {"document","script","stylesheet","image","font","media"} else None)
             page.route("http://**/*", lambda route: route.abort())
@@ -291,7 +296,7 @@ def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_
     with sync_playwright() as pw:
         browser = launch_chromium(pw)
         try:
-            live_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+            live_ctx = browser.new_context(offline=True, service_workers="block", viewport={"width": vw, "height": vh}, device_scale_factor=1,
                                            reduced_motion="no-preference")
             try:
                 live_page = live_ctx.new_page()
@@ -306,7 +311,7 @@ def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_
             finally:
                 live_ctx.close()
 
-            rm_ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1,
+            rm_ctx = browser.new_context(offline=True, service_workers="block", viewport={"width": vw, "height": vh}, device_scale_factor=1,
                                          reduced_motion="reduce")
             try:
                 rm_page = rm_ctx.new_page()
@@ -336,8 +341,86 @@ def _render_story_artifacts(path, storyboard_data, assets_list, out_dir, launch_
     }
 
 
-def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, storyboard=None, assets=None):
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def snapshot(path, extras):
+    # Inspect a dedicated delivery folder. Do not walk a user's full project tree.
+    files = {}
+    if path.suffix.lower() == ".html":
+        if path.parent in (Path.home(),Path(path.anchor)):
+            raise ValueError("Stage HTML in a dedicated folder first")
+        for f in sorted(path.parent.rglob("*")):
+            if f.is_symlink():
+                raise ValueError("Bundle files locally instead of symbolic links")
+            if f.is_file():
+                files[f.relative_to(path.parent).as_posix()] = digest(f)
+    else:
+        files[path.name] = digest(path)
+    return {"files": files, "inputs": {k:digest(Path(v)) for k,v in extras.items()}}
+
+
+def fingerprint(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def validate_reference(mode, reference, entry):
+    if mode not in ("replicate", "modify"):
+        if reference is not None:
+            raise ValueError("--reference/--before requires --mode replicate or modify")
+        return
+    flag = "--reference" if mode == "replicate" else "--before"
+    if not reference or not Path(reference).is_file() or Path(reference).samefile(entry):
+        raise ValueError(f"--mode {mode} requires {flag} pointing to a separate reference or before-image file")
+    if not Path(reference).stat().st_size:
+        raise ValueError(f"{flag} must not be empty")
+    if mode == "modify":
+        try:
+            with Image.open(reference) as before:
+                before.verify()
+        except (OSError, SyntaxError) as exc:
+            raise ValueError("--before must point to a readable before-image") from exc
+
+
+def check_binding(directory, metadata):
+    lock = metadata["x-prism"].get("binding")
+    if not lock:
+        raise ValueError("Unbound review. Render the final files first")
+    validate_reference(lock["mode"], lock["extras"].get("reference"), Path(lock["entry"]))
+    actual = snapshot(Path(lock["entry"]), lock["extras"])
+    if actual != lock["delivery"]:
+        raise ValueError("Delivery changed. Re-render before scoring")
+    for name, expected in lock["renders"].items():
+        if digest(directory / name) != expected:
+            raise ValueError("Render changed. Re-render before scoring")
+    binding_id = fingerprint(lock)
+    if binding_id != metadata["properties"]["binding_id"]["const"]:
+        raise ValueError("Review binding and schema differ. Re-render before scoring")
+    return binding_id
+
+
+def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, storyboard=None, assets=None,
+            mode=None, brief_file=None, reference=None):
     path = path.resolve(strict=True)
+    validate_reference(mode, reference, path)
+    if out_dir is None:
+        out_dir = (path.parent.with_name(f"{path.parent.name}-{path.stem}-inspect")
+                   if path.suffix.lower() == ".html" else path.parent / "inspect_out")
+    out_dir = out_dir.resolve()
+    sizes = _normalize_viewports(viewports)
+    if len(sizes) > 1:
+        raise ValueError("Use a separate inspect directory for each viewport")
+    if path.suffix.lower()==".html" and out_dir.is_relative_to(path.parent):
+        raise ValueError("Use --out-dir outside the dedicated HTML delivery directory")
+    mode = mode or ("deck" if path.suffix.lower()==".pptx" else "launch" if storyboard else "web")
+    extras = {k:str(Path(x).resolve(strict=True)) for k,x in
+              (("brief",brief_file),("storyboard",storyboard),("assets",assets),("reference",reference)) if x}
+    original = snapshot(path, extras)
     word_counts = []
     with tempfile.TemporaryDirectory(prefix="prism-inspect-") as tmp:
         pages = render_pages(path, brief, Path(tmp), launch_chromium, word_counts, viewports=viewports, medium=medium)
@@ -353,8 +436,9 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, 
     sheet_id = hashlib.sha256(target.read_bytes()).hexdigest()
     schema = score_schema(sheet_id, len(pages))
     schema["x-prism"] = {"artifact": path.name, "pages": len(pages), "page_facts": facts}
-    (out_dir / "scores.schema.json").write_text(json.dumps(schema, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    dims = dict(DIMENSIONS, narrative=STORY_NARRATIVE) if storyboard is not None else DIMENSIONS
+    for i, page in enumerate(pages,1):
+        page.save(out_dir / f"page-{i:03}.png")
+    dims = dict(DIMENSIONS, narrative=STORY_NARRATIVE) if storyboard is not None or mode == "launch" else DIMENSIONS
     prompt = [
         "# 五维像素审阅", "", "先看顶部 3s Squint (480px) 三秒，移开视线，写下记住的主角和矛盾。",
         "再做 Brand-Swap Test，设想换成另一行业的名称和主角。如果画面骨架仍然适用，填 brand_swap_passed=false。",
@@ -391,14 +475,22 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, 
             "- Typography：字体是否参与构图，而非浮在素材上的通用网页文字？",
             "- Contrast：暗场层次、高光与文字经过的明暗区域是否受控？",
             "- Finish：素材是否像同一影棚拍摄，转场是否保持空间与材质连续？", "",
-            "## 乔布斯三问一票否决", "",
-            "逐问在对应维度的 evidence 中记录是或否、具体页格与理由。任一答“否”或触发防模板门，禁止 ship，即使总分达到 42。",
+            "## 乔布斯三问（原创叙事建议）", "",
+            "不采用一票否决。任一答“否”时记录可见问题与改法，按约定的验收条件决定是否禁止 ship。",
+            "不使用“非发布类话题黑底面积 >50% 打回”规则，逐处核对对比度和题材适配。",
+            "记录适用问题的页格与理由。记忆与操作效果需要实测。",
             "1. 换品测试。遮掉 Logo，再换个产品，能否指出只有原产品才说得通的细节？换品后创意仍成立则打回，填 brand_swap_passed=false。",
             "2. 十分钟记忆 / 截屏冲动。只截王牌一屏，能否单独成立，让人想保存，十分钟后还能复述体验主张？",
             "3. 减法测试。删掉核心创意，保留相同事实与功能，理解或操作体验是否明显变差？指出具体损失。", "",
-            "防模板门。按实际话题判断，非发布类话题黑底面积 >50% 打回。对照整页截图估算背景占比，在 contrast 中注明依据。",
-            "否决时按下方规则选 rebuild 或 fix，写出具体改法。", "",
+            "逐处核对材质、主角和文字在明暗区域的辨识度，按用户目标评估，不按背景色面积裁决。",
+            "需要修改时按下方规则选 rebuild 或 fix，写出具体改法。", "",
         ]
+    if mode in ("replicate","modify"):
+        purpose = ("对照冻结参考的同尺寸同状态，记录基线、轮廓、材质、层级与交互偏差。"
+                   if mode=="replicate" else "对照改前同状态，逐处核对要求的改动与保护区域，记录意外变化。")
+        prompt = ["# 保真审阅", purpose, "逐页依据原尺寸图记录 A–H 列、1–6 行位置与可见证据。",
+                  "保留原稿识别特征，不执行换牌测试。hook 核对主角，narrative 核对顺序与状态，"
+                  "typography 核对排版，contrast 核对明暗，finish 核对细节。明确偏差未修复不能通过。"]
     if brief:
         prompt += ["## 读者任务", "", *(f"- {brief['reader'][k]}" for k in ("action", "success", "decision_basis")), ""]
     prompt += ["## 交回评分", "", f"把 scores.json 与本图放在同一目录，sheet_id 填 `{sheet_id}`。",
@@ -408,9 +500,29 @@ def prepare(path, brief, out_dir, launch_chromium, viewports=None, medium=None, 
                "ship 需总分至少 42 且通过换牌测试。fix 按页码和格子列出改法，保留已锁定的长处。",
                "总分低于 30 或换牌失败选 rebuild，重搭材料关系与构图。截图缺失或失真选 recapture，重截后使用同一轮次。",
                "运行 prism.py inspect --scores scores.json。在同一目录重渲修改后的作品。第二轮仍需返工时交人工裁定。自评达到门槛仍需独立审阅。", ""]
+    prompt += ["独立盲审明确确认最终通过时才填 final_independent_pass=true。原创审阅同时明确填写 brand_swap_passed。"]
+    if mode in ("replicate","modify"):
+        prompt = [line.replace("且通过换牌测试","且符合目标约束").replace("或换牌失败","")
+                  .replace("重搭材料关系与构图","仅在授权范围内修正") for line in prompt]
+    if snapshot(path, extras) != original:
+        raise ValueError("Delivery changed while rendering")
+    renders = [target, *(out_dir / f"page-{i:03}.png" for i in range(1,len(pages)+1))]
+    if story_extra:
+        renders.extend(Path(item) for item in [story_extra["story_contact_sheet"], story_extra["stage_facts"],
+                       story_extra["reduced_motion"], *story_extra["stage_shots"], *story_extra["transition_strips"]])
+    lock = dict(entry=str(path), delivery=original, extras=extras, mode=mode, medium=medium,
+                viewports=sizes, dimensions=[list(page.size) for page in pages],
+                renders={f.resolve().relative_to(out_dir).as_posix():digest(f) for f in renders})
+    binding_id = fingerprint(lock)
+    schema["x-prism"]["binding"] = lock
+    schema["required"].append("binding_id")
+    schema["properties"]["binding_id"] = {"const":binding_id}
+    (out_dir / "scores.schema.json").write_text(json.dumps(schema, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    prompt += [f"本次评分必须附 binding_id 字段，值为 {binding_id}。先看原尺寸 page-*.png。"
+               "独立性需另有评审记录。机器只能检查文件一致性。"]
     for name in ("review_prompt.md", "inspect_prompt.md"):
         (out_dir / name).write_text("\n".join(prompt), encoding="utf-8")
-    result = {"pages": len(pages), "page_facts": facts, "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
+    result = {"binding_id":binding_id, "mode":mode, "visual":"UNAVAILABLE", "pages": len(pages), "page_facts": facts, "sheet_id": sheet_id, **{k: str((out_dir / name).resolve()) for k, name in (
         ("contact_sheet", "contact_sheet.png"), ("prompt", "review_prompt.md"), ("schema", "scores.schema.json"))}}
     if story_extra:
         result.update(story_extra)
@@ -429,9 +541,13 @@ def assess(path):
         if sheet_id != metadata["properties"]["sheet_id"]["const"]:
             raise ValueError("Review sheet and schema differ. Regenerate inspect in this directory.")
         schema = score_schema(sheet_id, metadata["x-prism"]["pages"])
+        binding_id = check_binding(directory, metadata)
+        schema["properties"]["binding_id"] = {"const":binding_id}
+        schema["required"].append("binding_id")
+        mode = metadata["x-prism"]["binding"]["mode"]
         artifact = metadata["x-prism"]["artifact"]
     else:
-        schema, artifact = score_schema(), path.stem
+        raise ValueError("Missing scores.schema.json. Unbound scores cannot certify a delivery")
     error = next(Draft202012Validator(schema).iter_errors(doc), None)
     if error:
         raise ValueError(f"{error.json_path}: {error.message}")
@@ -441,26 +557,36 @@ def assess(path):
     if doc.get("total", total) != total:
         raise ValueError("total must equal the five dimension scores")
     disposition = doc["disposition"]
-    base = {"reviewer": reviewer, "round": current, "total": total, "sheet_verified": bound,
+    base = {"binding_id":binding_id, "mode":mode, "reviewer": reviewer, "round": current, "total": total, "sheet_verified": bound,
             "preserve": doc["preserve"], "brand_swap_passed": doc.get("brand_swap_passed")}
     if "brand_swap_note" in doc:
         base["brand_swap_note"] = doc["brand_swap_note"]
+    if disposition == "recapture" and doc.get("final_independent_pass"):
+        raise ValueError("Recapture cannot be an independent pass")
     if disposition == "recapture":
         return {**base, "disposition": disposition, "status": "recapture", "round_consumed": False,
                 "final_independent_pass": False, "next_round": current, "rework_checklist": [],
                 "directive": "Recapture the artifact, then review the new sheet in this same round."}
     directive = None
-    if disposition == "rebuild" or total < 30 or doc.get("brand_swap_passed") is False:
+    fidelity = mode in ("replicate","modify")
+    if not fidelity and disposition == "ship" and "brand_swap_passed" not in doc:
+        raise ValueError("Original work requires an explicit brand_swap_passed decision to ship")
+    swap_failed = not fidelity and doc.get("brand_swap_passed") is False
+    if disposition == "rebuild" or total < 30 or swap_failed:
         disposition = "rebuild"
-        trigger = "Brand-Swap Test failed" if doc.get("brand_swap_passed") is False else (
+        trigger = "Brand-Swap Test failed" if swap_failed else (
             "Score below 30/50" if total < 30 else "Reviewer requested a rebuild")
         directive = f"{trigger}. Rebuild the layout skeleton around this material and its reader; keep the preserve list."
     elif disposition == "ship" and total < 42:
         disposition = "fix"
         directive = "Ship requires at least 42/50. Revise the cited cells while protecting the preserve list."
-    independent = reviewer == "blind" and disposition == "ship" and doc.get("final_independent_pass", True)
-    if doc.get("final_independent_pass") and not independent and disposition != "rebuild":
-        raise ValueError("A final independent pass requires a blind ship decision of at least 42/50 with no failed Brand-Swap Test.")
+    if fidelity and disposition == "rebuild":
+        directive = "Protect the frozen reference and scope. Escalate changes outside the requested area."
+    independent = (reviewer == "blind" and disposition == "ship" and doc.get("final_independent_pass", False)
+                   and (fidelity or doc.get("brand_swap_passed") is True))
+    base["independence_verified_by_tool"] = False
+    if doc.get("final_independent_pass") and not independent:
+        raise ValueError("Check reviewer, ship decision, threshold and applicable originality criterion.")
     checklist = []
     if disposition == "fix":
         for key, dimension in dimensions.items():

@@ -1,7 +1,17 @@
 {
   "all_passed": true,
+  "machine_status": "PASS",
+  "unavailable": [],
+  "failed": [],
+  "scope": "machine checks only",
+  "visual": "UNAVAILABLE",
+  "functional": "UNAVAILABLE",
+  "export": "UNAVAILABLE",
   "boundary_checks": {
     "fact_coverage": {
+      "status": "PASS",
+      "scope": "text_match_only",
+      "truth": "UNAVAILABLE",
       "passed": true,
       "coverage": 1.0,
       "required": 9,
@@ -71,8 +81,8 @@
   },
   "aesthetic_telemetry": {
     "ui_color_shares": {
-      "#0B0D12": 0.732192,
-      "#FFFFFF": 0.265556,
+      "#0B0D12": 0.765525,
+      "#FFFFFF": 0.232222,
       "#262B36": 0.002252
     },
     "ui_accent_share": 0.0,

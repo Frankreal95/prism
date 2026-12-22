@@ -19,11 +19,27 @@ async assets => {
     }
     return alphas.get(color)>0;
   }
+  // A scroll through the document does not exercise a carousel's other states.
+  function deferredSlide(pic) {
+    if (pic.closest('[data-act],[data-prism-stage]')) return false;
+    const slide = pic.closest('[aria-roledescription*="carousel" i],[aria-roledescription*="轮播"],[data-carousel],[data-slide],.carousel,.slide,.swiper-slide,.slider,[role=tabpanel]');
+    if (!slide) return false;
+    const r = pic.getBoundingClientRect();
+    if (!shown(pic) || pic.closest('[inert],[aria-hidden=true]') || r.right <= 0 || r.left >= innerWidth) return true;
+    for (let el=pic.parentElement; el; el=el.parentElement) {
+      const bounds=el.getBoundingClientRect(), css=getComputedStyle(el);
+      if (css.overflowX !== 'visible' && (r.left >= bounds.right || r.right <= bounds.left)) return true;
+      if (css.overflowY !== 'visible' && (r.top >= bounds.bottom || r.bottom <= bounds.top)) return true;
+    }
+    return false;
+  }
+  const deferred = new Set();
   const pictures = [...document.body.querySelectorAll("*")].filter(e => {
-    if (!shown(e)) return false;
+    if (!e.matches("img,svg image") && !/url\(/.test(getComputedStyle(e).backgroundImage)) return false;
+    if (deferredSlide(e)) deferred.add(e);
+    else if (!shown(e)) return false;
     const url = e.currentSrc || e.getAttribute("href") || getComputedStyle(e).backgroundImage;
-    return (e.matches("img,svg image") || /url\(/.test(getComputedStyle(e).backgroundImage)) &&
-      !/\.svg(?:[?#")]|$)|data:image\/svg\+xml/i.test(url);
+    return !/\.svg(?:[?#")]|$)|data:image\/svg\+xml/i.test(url);
   });
   function visibleText(scope) {
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT), words = [];
@@ -51,28 +67,47 @@ async assets => {
     return words.join(" ").replace(/\s+/g," ").trim();
   }
   const matched = new Map(), bindings = [];
+  const sources = new Map();
+  for (const asset of assets) {
+    if (!asset.src) continue;
+    const url = new URL(asset.src, document.baseURI).href;
+    // Only an exact, unique manifest source can identify a reused image.
+    sources.set(url, sources.has(url) ? null : asset.id);
+  }
+  const bySource = pic => sources.get(pic.currentSrc || pic.src);
   for (const asset of assets) {
     const selector = asset.selector || ("#" + CSS.escape(asset.id) + ",[data-asset=" + CSS.escape(asset.id) + "]");
     const targets = [...document.querySelectorAll(selector)];
     const found = pictures.filter(pic => targets.some(el=>el===pic || el.contains(pic)));
-    if (found.length!==1 || matched.has(found[0])) {
+    if (!targets.length && !asset.selector) {
+      const reused = pictures.find(pic => bySource(pic) === asset.id);
+      if (reused) found.push(reused);
+    }
+    const reused = found.length > 1 && found.every(pic => bySource(pic) === asset.id);
+    if ((!reused && found.length !== 1) || found.some(pic => matched.has(pic))) {
       bindings.push({id:asset.id, problem:found.length ? "ambiguous_asset" : "asset_not_found"});
       continue;
     }
-    const pic = found[0]; matched.set(pic,asset.id);
+    for (const pic of found) matched.set(pic,asset.id);
     try {
-      if (pic.matches("img")) {pic.loading="eager"; await pic.decode();}
-      else {
-        const urls = pic.matches("svg image") ? [pic.href.baseVal] :
-          [...getComputedStyle(pic).backgroundImage.matchAll(/url\("([^"]+)"\)/g)].map(m=>m[1]);
-        await Promise.all(urls.map(url=>{const img=new Image(); img.src=url; return img.decode();}));
+      for (const pic of found) {
+        if (deferred.has(pic)) continue;
+        if (pic.matches("img")) {pic.loading="eager"; await pic.decode();}
+        else {
+          const urls = pic.matches("svg image") ? [pic.href.baseVal] :
+            [...getComputedStyle(pic).backgroundImage.matchAll(/url\("([^"]+)"\)/g)].map(m=>m[1]);
+          await Promise.all(urls.map(url=>{const img=new Image(); img.src=url; return img.decode();}));
+        }
       }
     } catch {bindings.push({id:asset.id,problem:"broken_asset"}); continue;}
-    const scope = asset.caption_selector ? document.querySelector(asset.caption_selector) : pic.closest("figure") || document.body;
+    const scope = asset.caption_selector ? document.querySelector(asset.caption_selector) : found[0].closest("figure") || document.body;
     bindings.push({id:asset.id, text:scope ? visibleText(scope) : ""});
   }
-  const images = pictures.map((pic,i) => ({id:matched.get(pic) || pic.id || "image-"+(i+1),
-    bound:matched.has(pic), box:box(pic.getBoundingClientRect())}));
+  const images = pictures.map((pic,i) => {
+    const id = matched.get(pic) || bySource(pic);
+    return {id:id || pic.id || "image-"+(i+1), bound:!!id, instance:i+1,
+            unverified:deferred.has(pic), box:box(pic.getBoundingClientRect())};
+  });
   const runs = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let node, index=0;
   while (node=walker.nextNode()) {
@@ -84,7 +119,7 @@ async assets => {
     const boxes=[...range.getClientRects()].filter(r=>r.width>0 && r.height>0).map(box);
     if (!boxes.length) continue;
     const ink = svg ? null : index++;
-    const overlaps=images.filter(im=>boxes.some(b=>intersects(b,im.box)));
+    const overlaps=images.filter(im=>!im.unverified && boxes.some(b=>intersects(b,im.box)));
     if (!overlaps.length) continue;
     let opacity=1;
     for (let p=e; p; p=p.parentElement) opacity*=Number(getComputedStyle(p).opacity);

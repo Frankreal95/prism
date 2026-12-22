@@ -1,7 +1,19 @@
 {
   "all_passed": false,
+  "machine_status": "FAIL",
+  "unavailable": [],
+  "failed": [
+    "contrast_floor"
+  ],
+  "scope": "machine checks only",
+  "visual": "UNAVAILABLE",
+  "functional": "UNAVAILABLE",
+  "export": "UNAVAILABLE",
   "boundary_checks": {
     "fact_coverage": {
+      "status": "PASS",
+      "scope": "text_match_only",
+      "truth": "UNAVAILABLE",
       "passed": true,
       "coverage": 1.0,
       "required": 11,

@@ -1531,7 +1531,10 @@ DOM_SCAN = r"""forDiagnosis => {""" + DOM_CLIPPING + r"""
   return {runs, textFills:[...textFills], lines:clean.filter(Boolean),
     fact_regions:[...regions.values()].map(indices=>indices.map(i=>clean[i]).filter(Boolean).join(' ')).filter(Boolean),
     shadow_count:painted_boxes.filter(e=>style(e).boxShadow!=='none').length,
-    gradient_count:painted_boxes.filter(e=>style(e).backgroundImage.includes('gradient')).length,
+    gradient_count:painted_boxes.filter(e=>{
+      const s = style(e);
+      return s.backgroundImage.includes('gradient') && s.backgroundClip !== 'text' && s.webkitBackgroundClip !== 'text';
+    }).length,
     boxed_count:painted_boxes.filter(e=>!e.matches('img,tr,td,th,thead,tbody,tfoot,col,colgroup,caption') &&
       ['Top','Right','Bottom','Left'].every(side=>parseFloat(style(e)['border'+side+'Width'])>0)).length,
     anchorSamples, sections, chromeColors:Object.fromEntries([...chromeColors].map(([k,v])=>[k,[...v]])),
@@ -2357,7 +2360,11 @@ def coverage(visible, facts, notes="", regions=None):
             snippets = near_miss_snippets(fact, text)
             if snippets:
                 near_misses[fact["id"]] = snippets
-    result = dict(passed=not missing, coverage=1-len(missing)/len(facts) if facts else 1.0,
+    if not facts:
+        return dict(status="UNAVAILABLE", passed=None, coverage=None, required=0, missing=[],
+                    scope="text_match_only", truth="UNAVAILABLE", reason="No required facts supplied")
+    result = dict(status="FAIL" if missing else "PASS", scope="text_match_only", truth="UNAVAILABLE",
+                  passed=not missing, coverage=1-len(missing)/len(facts),
                   required=len(facts), missing=missing)
     if near_misses:
         result["near_misses"] = near_misses
@@ -2417,7 +2424,10 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
                 d["full_slide_rasters"] = max(0, d["full_slide_rasters"] - len(exempted))
         geometry = dict(passed=not d["geometry"], issues=d["geometry"], full_slide_rasters=d["full_slide_rasters"])
         native = {k:sum(s[k] for s in d["slides"]) for k in ("native_shapes", "native_tables", "native_charts")}
-        live = dict(passed=sum(native.values())>0 and not d["full_slide_rasters"], **native, full_slide_rasters=d["full_slide_rasters"])
+        pages = [{k: s[k] for k in ("slide", *native)} for s in d["slides"]]
+        live = dict(passed=None, status="UNAVAILABLE", scope="inventory_only",
+                    reason="Verify core objects per slide and edit in target application",
+                    pages=pages, **native, full_slide_rasters=d["full_slide_rasters"])
     elif path.suffix.lower() == ".html" or path.name.lower().partition("?")[0].endswith(".html"):
         d = html(path, "diagnose" if diagnosing else "verify", medium, assets, viewports, query,
                  storyboard_data=storyboard_data, scroll_scan=scroll_scan, pack_ground=pack_ground)
@@ -2437,7 +2447,10 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
             live = {k:d[k] for k in ("control_groups","dead_controls","dead_groups")}
             if "unverified_controls" in d:
                 live["unverified_controls"] = d["unverified_controls"]
+            # v5 exposes whether any tested control was dead. Track missing probes separately.
             live["passed"] = not d["dead_controls"]
+            if live["passed"] and live.get("unverified_controls"):
+                live["status"] = "UNAVAILABLE"
         telemetry = {k:d[k] for k in ("ui_color_shares","ui_accent_share","neutral_share","bordered_container_count")}
     else:
         raise ValueError("verify accepts .pptx or .html")
@@ -2457,7 +2470,17 @@ def _verify(path, facts=None, brand=None, medium=None, brief=None, diagnosing=Fa
         telemetry.update(brand=brand, brand_accent=accent, brand_accent_share=telemetry["ui_color_shares"].get(accent, 0))
     shares = telemetry["ui_color_shares"]
     telemetry["ui_color_shares"] = dict(list(shares.items())[:32])
-    return dict(all_passed=all(c["passed"] for c in checks.values()), boundary_checks=checks, aesthetic_telemetry=telemetry), d, shares
+    return dict(**check_result(checks), boundary_checks=checks, aesthetic_telemetry=telemetry), d, shares
+
+def check_result(checks):
+    """Keep the v5 no-hard-failure flag separate from completeness of machine checks."""
+    unavailable = [k for k, v in checks.items()
+                   if v["passed"] is None or (v["passed"] and v.get("status") == "UNAVAILABLE")]
+    failed = [k for k, v in checks.items() if v["passed"] is False]
+    status = "FAIL" if failed else "UNAVAILABLE" if unavailable else "PASS"
+    return dict(all_passed=not failed, machine_status=status, unavailable=unavailable,
+                failed=failed, scope="machine checks only", visual="UNAVAILABLE",
+                functional="UNAVAILABLE", export="UNAVAILABLE")
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐⭕]")
 OPS = {">": lambda a, b: a > b, ">=": lambda a, b: a >= b, "<": lambda a, b: a < b, "<=": lambda a, b: a <= b}
@@ -2519,7 +2542,7 @@ def boundary_findings(checks, axes):
         if key not in checks:
             continue
         c = checks[key]
-        if c["passed"]:
+        if c["passed"] is not False:
             continue
         if key == "contrast_floor":
             worst = min(c["issues"], key=lambda i: i["ratio"])
@@ -2566,7 +2589,11 @@ def boundary_findings(checks, axes):
             fix = "Bind each photo and its visible credit, label generated illustrations, and raise image-overlay contrast to 4.5:1."
         else:
             blockers = c.get("inactive_act_blockers") or []
-            if blockers:
+            if c.get("dialog_failures"):
+                measured = ", ".join(f"{d['label']}: {d['status']}" for d in c["dialog_failures"])
+                why = "A dialog does not open, dismiss or return focus to its trigger."
+                fix = "Check the trigger, Escape or close button, and focus restoration after dismissal."
+            elif blockers:
                 measured = "inactive_act_intercepts: " + ", ".join(
                     f"{b['selector']} (act={b.get('act')}, blocked={b.get('blocked_points')}, by={b.get('blocker_acts')})"
                     for b in blockers
@@ -2671,8 +2698,12 @@ def _resolve_storyboard_path(storyboard, brief, brief_dir=None):
 
 
 def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=None, viewports=None,
-             query="", locale_currency=None, storyboard=None, story_lock=None, brief_dir=None, scroll_scan=None):
+             query="", locale_currency=None, storyboard=None, story_lock=None, brief_dir=None, scroll_scan=None,
+             review_mode=None, reference=None):
     """verify() plus scenario-conditioned critique. Pass/fail and exit code stay verify's; findings are advisory."""
+    path, query = inspection_target(path, query)
+    if review_mode in ("replicate", "modify") or reference is not None:
+        companion("prism_review").validate_reference(review_mode, reference, path)
     sb_path = _resolve_storyboard_path(storyboard, brief, brief_dir=brief_dir)
     if story_lock is not None and sb_path is None:
         raise ValueError("--story-lock requires --storyboard or brief.experience.storyboard")
@@ -2680,10 +2711,11 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     sb_data = None
     if sb_path is not None:
         sb_mod = load_lib("storyboard")
+        contract_failure = check_result({"storyboard": {"passed": False}})
         sb_check = sb_mod.check_storyboard(sb_path, assets_path=assets)
         if not sb_check["all_passed"]:
             return {
-                "all_passed": False,
+                **contract_failure,
                 "axes": axes,
                 "boundary_checks": {},
                 "findings": [],
@@ -2706,7 +2738,7 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             lock_result = sb_mod.verify_lock(sb_data, lock_data, assets_data=assets_bundle)
             if lock_result["status"] == "contract_changed":
                 return {
-                    "all_passed": False,
+                    **contract_failure,
                     "axes": axes,
                     "boundary_checks": {},
                     "findings": [],
@@ -2753,7 +2785,6 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
                 raise ValueError("Two different reflex waivers cannot reuse the same reason.")
             reflex_reasons[reason] = fid
         waived.append({"id": fid, "reason": reason})
-    path, query = inspection_target(path, query)
     mapping = parse_locale_currency(locale_currency) if locale_currency is not None else None
     manifest = companion("prism_assets").read_manifest(assets) if assets is not None else None
     asset_pack_summary = None
@@ -2808,7 +2839,7 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             if prior["path"] == here and (not brief or "project" not in brief or brief["project"] == prior["project"]):
                 continue
             pair = ledger.compare_pair(fp, prior)
-            if pair["is_clone"]:
+            if pair["is_clone"] and review_mode not in ("replicate", "modify"):
                 reflex.setdefault("R-sibling-clone", []).append(
                     f"{prior['path']} (palette={pair['palette_distance']:.4f}, layout={pair['layout_corr']:.4f})")
         for fid, evidence in reflex.items():
@@ -2825,7 +2856,7 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
     if "_fallback_probe_result" in raw and manifest is not None:
         lc_mod = load_lib("launch_checks")
         fb_assets = lc_mod.check_assets_multistate(raw["_fallback_probe_result"], manifest, storyboard=None)
-        checks["assets"] = fb_assets
+        checks["assets"] = lc_mod.merge_asset_checks(checks["assets"], fb_assets)
     # Full multi-state evaluation when storyboard or --scroll-scan ran.
     if "_stage_probe_result" in raw:
         lc_mod = load_lib("launch_checks")
@@ -2842,12 +2873,16 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
             # No screenshots left on disk if not precomputed; skip gracefully.
             pass
         if launch_eval["assets_check"] is not None:
-            checks["assets"] = launch_eval["assets_check"]
+            checks["assets"] = lc_mod.merge_asset_checks(checks["assets"], launch_eval["assets_check"])
         if launch_eval["hidden_check"] is not None:
             checks["hidden_at_rest"] = launch_eval["hidden_check"]
+        dialog_failures = [p for p in raw["_stage_probe_result"].read_probes
+                           if "dialog_opened" in p and p["status"] != "dialog_verified"]
+        if dialog_failures:
+            checks["editability_or_liveness"].update(passed=False, status="FAIL", dialog_failures=dialog_failures)
         if launch_eval["hard_liveness_blockers"]:
             live = checks.setdefault("editability_or_liveness", {"passed": True})
-            live["passed"] = False
+            live.update(passed=False, status="FAIL")
             live["inactive_act_blockers"] = launch_eval["hard_liveness_blockers"]
         ambient = launch_eval["ambient"]
         if ambient["all_gradients_ambient"]:
@@ -2868,11 +2903,10 @@ def diagnose(path, axes, facts=None, brand=None, waive=(), brief=None, assets=No
 
     hits.sort(key=lambda f: f["severity"] != "major")
     waived_ids = {w["id"] for w in waived}
-    all_passed = all(c["passed"] for c in checks.values())
     findings = (boundary_findings(checks, axes)
                 + [f for f in hits if f["id"] not in waived_ids]
                 + [f for f in info_findings if f["id"] not in waived_ids])
-    result = {"all_passed": all_passed, "axes": axes, "boundary_checks": checks,
+    result = {**check_result(checks), "axes": axes, "boundary_checks": checks,
               "findings": findings, "waived": waived, "omitted": []}
     if path.suffix.lower() == ".pptx":
         result["baseline_triage"] = compute_baseline_triage(raw)
@@ -3047,11 +3081,16 @@ def main(argv=None):
     mode = review.add_mutually_exclusive_group(required=True)
     mode.add_argument("path", nargs="?", type=Path)
     mode.add_argument("--scores", type=Path)
+    def review_options(command):
+        command.add_argument("--mode", choices=["launch", "web", "original", "replicate", "modify", "deck"])
+        command.add_argument("--reference", "--before", "--before-image", type=Path,
+                             help="Frozen reference for replicate or before-image for modify")
+    review_options(review)
     review.add_argument("--brief", type=Path)
     review.add_argument("--out-dir", type=Path)
     review.add_argument("--medium", choices=AXES["medium"], help="delivery medium for rendering")
     review.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
-                        help="HTML viewport size(s) for rendering")
+                        help="One HTML viewport per inspect directory")
     review.add_argument("--storyboard", type=Path, metavar="FILE",
                         help="Optional storyboard contract to capture per-act stage shots and story-contact-sheet.png")
     review.add_argument("--assets", type=Path, metavar="FILE",
@@ -3096,12 +3135,15 @@ def main(argv=None):
                              help="sample 3x3 average RGB/hex/OKLCH colour at pixel coordinate X,Y (repeatable)")
         if name in ("verify", "diagnose"):
             sub.add_argument("--facts", type=Path)
+            sub.add_argument("--require-complete", action="store_true",
+                             help="Exit 3 if machine_status is UNAVAILABLE (v5 default: exit 0 unless failed)")
             sub.add_argument("--query", default="", metavar="KEY=VALUE[&...]",
                              help="HTML query string, appended after any query in the input path")
             sub.add_argument("--viewports", type=parse_viewports, metavar="WxH[,WxH...]",
                              help="HTML viewport sizes. Screen default: 1440x900,1920x1080,1512x982. "
                                   "Only the first runs all checks. Ignored for PPTX.")
         if name == "diagnose":
+            review_options(sub)
             sub.add_argument("--waive", action="append", default=[], metavar="ID:REASON")
             sub.add_argument("--locale-currency", metavar="LOCALE:TOKEN[/TOKEN],...",
                              help="Check HTML currency labels when the title or primary heading names one locale")
@@ -3145,15 +3187,15 @@ def main(argv=None):
         elif args.action == "inspect":
             prism_review = companion("prism_review")
             if args.scores:
-                if args.brief or args.out_dir or args.storyboard or args.assets:
-                    parser.error("--brief, --out-dir, --storyboard and --assets apply only when rendering an artifact")
+                if args.mode or args.reference or args.brief or args.out_dir or args.storyboard or args.assets or args.viewports or args.medium:
+                    parser.error("Only --scores is allowed when verifying a receipt")
                 result = prism_review.assess(args.scores)
             else:
                 result = prism_review.prepare(
                     args.path, read_brief(args.brief) if args.brief else None,
-                    args.out_dir or args.path.parent / "inspect_out", launch_chromium,
+                    args.out_dir, launch_chromium, reference=args.reference,
                     viewports=args.viewports, medium=args.medium,
-                    storyboard=args.storyboard, assets=args.assets,
+                    storyboard=args.storyboard, assets=args.assets, mode=args.mode, brief_file=args.brief,
                 )
         elif args.action == "lookup" and args.explain:
             result = explain(args.explain)
@@ -3171,7 +3213,7 @@ def main(argv=None):
             result = diagnose(args.path, axes, args.facts, args.brand, args.waive, brief, args.assets, args.viewports,
                               query=args.query, locale_currency=args.locale_currency,
                               storyboard=args.storyboard, story_lock=args.story_lock, brief_dir=brief_dir,
-                              scroll_scan=args.scroll_scan)
+                              scroll_scan=args.scroll_scan, review_mode=args.mode, reference=args.reference)
         elif args.action == "verify":
             result = verify(args.path, args.facts, args.brand, args.medium, args.viewports, query=args.query)
         elif args.action == "extract-ir":
@@ -3191,6 +3233,8 @@ def main(argv=None):
         return 0 if result["all_passed"] else 2
     if args.action == "diagnose" and result.get("story", {}).get("contract_status") in ("invalid", "contract_changed"):
         return 2
+    if args.action in ("verify", "diagnose") and args.require_complete and result.get("machine_status") == "UNAVAILABLE":
+        return 3
     return int(args.action in ("verify", "diagnose") and not result["all_passed"])
 
 if __name__ == "__main__":

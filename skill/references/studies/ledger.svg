@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="Arial,PingFang SC,Microsoft YaHei,sans-serif"><title>模拟门店月收入变动 · 万元</title>
+<rect x="0" y="0" width="960" height="600" fill="#faf5e8" />
+<text x="44" y="54" font-size="18" font-weight="650" fill="#0c463e" >门店月报      /      经营演练</text>
+<text x="915" y="54" font-size="17" font-weight="520" fill="#0c463e" text-anchor="end">示例数据    ·    单位 万元</text>
+<path d="M44 74H916" fill="none" stroke="#0c463e" stroke-width="1" />
+<text x="41" y="146" font-size="53" font-weight="730" fill="#0c463e" >新店多卖 76 万，净增 52 万</text>
+<text x="45" y="193" font-size="23" font-weight="470" fill="#0c463e" >老店回落与退货增加抵消了 24 万元。</text>
+<rect x="53" y="322.74" width="130" height="169.26" fill="#0c463e" />
+<path d="M183 322.74h51" fill="none" stroke="#0c463e" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="118" y="309.74" font-size="30" font-weight="650" fill="#0c463e" text-anchor="middle">186</text>
+<text x="118" y="536" font-size="20" font-weight="580" fill="#0c463e" text-anchor="middle">上月</text>
+<rect x="234" y="253.57999999999998" width="130" height="69.16000000000003" fill="#0e805d" />
+<path d="M364 253.57999999999998h51" fill="none" stroke="#0c463e" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="299" y="240.57999999999998" font-size="30" font-weight="650" fill="#0e805d" text-anchor="middle">+76</text>
+<text x="299" y="536" font-size="20" font-weight="580" fill="#0c463e" text-anchor="middle">新店</text>
+<rect x="415" y="253.57999999999998" width="130" height="12.740000000000009" fill="#bd472f" />
+<path d="M545 266.32h51" fill="none" stroke="#0c463e" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="480" y="240.57999999999998" font-size="30" font-weight="650" fill="#bd472f" text-anchor="middle">−14</text>
+<text x="480" y="536" font-size="20" font-weight="580" fill="#0c463e" text-anchor="middle">老店</text>
+<rect x="596" y="266.32" width="130" height="9.099999999999966" fill="#bd472f" />
+<path d="M726 275.41999999999996h51" fill="none" stroke="#0c463e" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="661" y="253.32" font-size="30" font-weight="650" fill="#bd472f" text-anchor="middle">−10</text>
+<text x="661" y="536" font-size="20" font-weight="580" fill="#0c463e" text-anchor="middle">退货增加</text>
+<rect x="777" y="275.41999999999996" width="130" height="216.58000000000004" fill="#0c463e" />
+<text x="842" y="262.41999999999996" font-size="30" font-weight="650" fill="#0c463e" text-anchor="middle">238</text>
+<text x="842" y="536" font-size="20" font-weight="580" fill="#0c463e" text-anchor="middle">本月</text>
+<path d="M42 492H919" fill="none" stroke="#0c463e" stroke-width="1.6" />
+<text x="45" y="579" font-size="15" font-weight="460" fill="#0c463e" >各项变动按不重叠口径模拟，均以万元计。</text>
+</svg>

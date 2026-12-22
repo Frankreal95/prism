@@ -1,7 +1,17 @@
 {
   "all_passed": true,
+  "machine_status": "PASS",
+  "unavailable": [],
+  "failed": [],
+  "scope": "machine checks only",
+  "visual": "UNAVAILABLE",
+  "functional": "UNAVAILABLE",
+  "export": "UNAVAILABLE",
   "boundary_checks": {
     "fact_coverage": {
+      "status": "PASS",
+      "scope": "text_match_only",
+      "truth": "UNAVAILABLE",
       "passed": true,
       "coverage": 1.0,
       "required": 11,
@@ -71,18 +81,18 @@
   },
   "aesthetic_telemetry": {
     "ui_color_shares": {
-      "#FFFFFF": 0.995978,
-      "#171717": 0.003506,
+      "#FFFFFF": 0.995975,
+      "#171717": 0.003502,
       "#E5E5E5": 0.00038,
-      "#1638A0": 0.000136
+      "#1638A0": 0.000144
     },
-    "ui_accent_share": 0.000136,
-    "neutral_share": 0.999864,
+    "ui_accent_share": 0.000144,
+    "neutral_share": 0.999856,
     "bordered_container_count": 51,
     "font_scale_ratio": 4.666666666666667,
     "word_count": 524,
     "brand": "editorial-research",
     "brand_accent": "#1638A0",
-    "brand_accent_share": 0.000136
+    "brand_accent_share": 0.000144
   }
 }

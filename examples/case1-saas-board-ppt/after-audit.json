@@ -1,7 +1,19 @@
 {
   "all_passed": true,
+  "machine_status": "UNAVAILABLE",
+  "unavailable": [
+    "editability_or_liveness"
+  ],
+  "failed": [],
+  "scope": "machine checks only",
+  "visual": "UNAVAILABLE",
+  "functional": "UNAVAILABLE",
+  "export": "UNAVAILABLE",
   "boundary_checks": {
     "fact_coverage": {
+      "status": "PASS",
+      "scope": "text_match_only",
+      "truth": "UNAVAILABLE",
       "passed": true,
       "coverage": 1.0,
       "required": 9,
@@ -17,7 +29,36 @@
       "full_slide_rasters": 0
     },
     "editability_or_liveness": {
-      "passed": true,
+      "passed": null,
+      "status": "UNAVAILABLE",
+      "scope": "inventory_only",
+      "reason": "Verify core objects per slide and edit in target application",
+      "pages": [
+        {
+          "slide": 1,
+          "native_shapes": 10,
+          "native_tables": 0,
+          "native_charts": 0
+        },
+        {
+          "slide": 2,
+          "native_shapes": 9,
+          "native_tables": 0,
+          "native_charts": 1
+        },
+        {
+          "slide": 3,
+          "native_shapes": 8,
+          "native_tables": 1,
+          "native_charts": 0
+        },
+        {
+          "slide": 4,
+          "native_shapes": 21,
+          "native_tables": 0,
+          "native_charts": 0
+        }
+      ],
       "native_shapes": 48,
       "native_tables": 1,
       "native_charts": 1,

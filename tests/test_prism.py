@@ -946,6 +946,8 @@ def review_scores(path, reviewer="blind", score=8, round_number=1):
                     "observation": "The pale label sits against the rule.", "action": "Move the label below the rule."}
         dimensions[key] = {"score": score, "evidence": [evidence]}
     doc = {"sheet_id": schema["properties"]["sheet_id"]["const"], "round": round_number,
+           "binding_id": schema["properties"]["binding_id"]["const"],
+           "final_independent_pass": reviewer == "blind" and score >= 9,
            "reviewer": reviewer, "dimensions": dimensions, "disposition": "ship" if score >= 9 else "fix",
            "preserve": ["Keep the shared alignment of the rule and heading."], "brand_swap_passed": True}
     path.write_text(json.dumps(doc))
@@ -953,10 +955,13 @@ def review_scores(path, reviewer="blind", score=8, round_number=1):
 
 
 def test_inspect_two_viewports_and_rework_round_limit(tmp_path):
-    page, output = tmp_path / "news.html", tmp_path / "review"
+    (tmp_path / "delivery").mkdir()
+    page, output = tmp_path / "delivery/news.html", tmp_path / "review"
     page.write_text('<style>body{margin:0}section{height:900px}section+section{background:navy;color:white}</style><section>First</section><section>Second</section>')
     report = cli("inspect", page, "--out-dir", output)
-    assert report["pages"] == 2 and {p.name for p in output.iterdir()} == {"contact_sheet.png", "review_prompt.md", "inspect_prompt.md", "scores.schema.json"}
+    assert report["pages"] == 2 and {p.name for p in output.iterdir()} == {
+        "contact_sheet.png", "review_prompt.md", "inspect_prompt.md", "scores.schema.json",
+        "page-001.png", "page-002.png"}
     with Image.open(output / "contact_sheet.png") as sheet:
         assert sheet.width > 1400 and sheet.height > 470
         assert sheet.getpixel((sheet.width*3//4, sheet.height//2))[2] > 90
@@ -976,7 +981,8 @@ def test_inspect_two_viewports_and_rework_round_limit(tmp_path):
 
 
 def test_inspect_evidence_scope_and_reviewer_identity(tmp_path):
-    page = tmp_path / "one.html"
+    (tmp_path / "delivery").mkdir()
+    page = tmp_path / "delivery" / "one.html"
     page.write_text("<h1>One page</h1>")
     cli("inspect", page, "--out-dir", tmp_path)
     path = tmp_path / "scores.json"
@@ -1106,14 +1112,16 @@ def test_assets_skip_clipped_credit_and_report_broken_background(tmp_path):
 
 
 def test_inspect_does_not_silently_render_missing_styles(tmp_path):
-    page = tmp_path / "offline.html"
+    (tmp_path / "delivery").mkdir()
+    page = tmp_path / "delivery" / "offline.html"
     page.write_text('<link rel="stylesheet" href="https://example.invalid/bundle.css"><h1>Report</h1>')
     result = cli_raw("inspect", page, "--out-dir", tmp_path / "review", expected=2)
     assert b"stylesheet" in result.stderr and not (tmp_path / "review/contact_sheet.png").exists()
 
 
 def test_exact_threshold_and_reviewer_declined_signoff(tmp_path):
-    page = tmp_path / "edition.html"
+    (tmp_path / "delivery").mkdir()
+    page = tmp_path / "delivery" / "edition.html"
     page.write_text("<h1>Edition</h1>")
     cli("inspect", page, "--out-dir", tmp_path)
     scores = tmp_path / "scores.json"

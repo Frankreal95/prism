@@ -116,7 +116,8 @@ def test_seam_cli_evidence_exit_and_return_to_top(tmp_path):
         result = report(action, path, code=1)
         checks = result["boundary_checks"]
         assert not result["all_passed"] and checks["editability_or_liveness"]["passed"]
-        assert [k for k, v in checks.items() if not v["passed"]] == ["sticky_seam"]
+        assert checks["fact_coverage"]["passed"] is None
+        assert [k for k, v in checks.items() if v["passed"] is False] == ["sticky_seam"]
         issue, = checks["sticky_seam"]["issues"]
         assert (issue["prev"], issue["next"]) == ("#upper", "#lower")
         assert (issue["prev_top"], issue["prev_bottom"], issue["next_top"], issue["gap"]) == (0, 40, 48, 8)

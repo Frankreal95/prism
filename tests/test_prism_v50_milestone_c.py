@@ -908,9 +908,9 @@ def test_diagnose_scroll_scan_without_storyboard(tmp_path):
 
 
 # ------------------------------------------------------------ 10. inspect --storyboard
-def test_inspect_storyboard_outputs_and_legacy_schema(tmp_path):
+def test_inspect_storyboard_outputs_and_legacy_schema(tmp_path, launch_bundle):
     env = _private_env(tmp_path)
-    fx = FIXTURES / "launch-valid-dark"
+    fx = launch_bundle()
     out_dir = tmp_path / "inspect_out"
     res = _run_cli(
         "inspect", str(fx / "index.html"),
