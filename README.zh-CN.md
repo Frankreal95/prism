@@ -1,9 +1,11 @@
 # Prism 棱镜
 
-**让人一眼认出题材，让每页幻灯片都能继续编辑。**
+Prism v6.1.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。
 
-Prism v6.1.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技能。<br>
-生成 PowerPoint 和 Keynote 的**原生可编辑 PPTX**及**交互式 HTML 仪表板**，内置 OKLCH 配色与 WCAG 检查。
+- **[Apple 级产品官网](skill/references/launch.md)** 随页面滚动逐层展示产品剖面，演示不同工作状态下的运作方式。
+- **[原生可编辑的 PowerPoint 与 Keynote 演示文稿](examples/case1-saas-board-ppt/after-prism.pptx)** 以 PPTX 交付，文字、形状和图表都能继续编辑。
+- **[机构级财务与股票研究报告](docs/assets/equity-deck-showcase.png)** 用财务明细表、估值区间图和敏感性分析呈现研究依据。
+- **[交互式 H5 数据报告](examples/case2-ai-pitch-html/after-prism.html)** 让读者调整假设，实时查看每年能省多少钱、多久能回本。
 
 [![v6.1.0](https://img.shields.io/badge/version-v6.1.0-171717.svg)](pyproject.toml)
 [![回归测试](https://img.shields.io/badge/tests-pytest-171717.svg)](tests/)
@@ -12,15 +14,7 @@ Prism v6.1.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
 
 [English](README.md) · [★ 在 GitHub 给 Prism 点 Star](https://github.com/Frankreal95/prism)
 
-## v6.1.0 的变化
-
-按局改、参考复刻和原创分流。用 [doctor.py](skill/scripts/doctor.py) 自检随附文件，用[选稿工具](skill/references/folio.md)比较作品。八项硬边界继续生效，滚动叙事同时核对舞台和文档素材。
-
-[审阅](skill/references/delivery.md)绑定交付目录、输入与渲染图。HTML 默认把审阅目录放到交付目录旁。复刻提供 `--reference`，局改提供 `--before`。旧评分须重新绑定并审阅。
-
-`machine_status` 取 PASS、FAIL 或 UNAVAILABLE。v5 的 `all_passed` 仅表示未检出硬失败。缺事实清单、仅盘点 PPTX 对象时，相关检查记为未核实。加 `--require-complete` 可让 UNAVAILABLE 返回退出码 3。视觉、功能、导出和目标应用编辑性各自核验。
-
-## 5 秒安装
+## 5 秒安装 · 三选一
 
 1. **用 [skills.sh](https://skills.sh/docs) 安装**
 
@@ -34,11 +28,17 @@ Prism v6.1.0 是面向 Claude Code、Codex、Gemini 和 Cursor 的 AI 设计技�
    git clone https://github.com/Frankreal95/prism.git && bash prism/install.sh --all
    ```
 
-3. **一句话让 AI 自动安装**
+3. **让 AI 安装**
 
-   ```text
-   请从 Frankreal95/prism 安装 Prism 设计技能。
-   ```
+   > 请从 GitHub 仓库 Frankreal95/prism 安装 Prism 设计技能。
+
+## v6.1.0 的变化
+
+按局改、参考复刻和原创分流。用 [doctor.py](skill/scripts/doctor.py) 自检随附文件，用[选稿工具](skill/references/folio.md)比较作品。八项硬边界继续生效，滚动叙事同时核对舞台和文档素材。
+
+[审阅](skill/references/delivery.md)绑定交付目录、输入与渲染图。HTML 默认把审阅目录放到交付目录旁。复刻提供 `--reference`，局改提供 `--before`。旧评分须重新绑定并审阅。
+
+`machine_status` 取 PASS、FAIL 或 UNAVAILABLE。v5 的 `all_passed` 仅表示未检出硬失败。缺事实清单、仅盘点 PPTX 对象时，相关检查记为未核实。加 `--require-complete` 可让 UNAVAILABLE 返回退出码 3。视觉、功能、导出和目标应用编辑性各自核验。
 
 ## 实物展示
 

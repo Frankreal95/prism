@@ -1,9 +1,11 @@
 # Prism
 
-**Give each subject a distinctive visual identity and keep slides editable.**
+Prism v6.1.0 is a design skill for Claude Code, Codex, Gemini, and Cursor.
 
-Prism v6.1.0 is an anti-slop design skill for Claude Code, Codex, Gemini, and Cursor.<br>
-Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards** with OKLCH and WCAG.
+- **[Apple-grade product websites](skill/references/launch.md)** combine scroll-driven cutaways with multi-state showcases so visitors can see how a product works.
+- **[Native editable PowerPoint and Keynote decks](examples/case1-saas-board-ppt/after-prism.pptx)** let you revise text, shapes, and charts directly in the PPTX.
+- **[Institutional financial and equity research reports](docs/assets/equity-deck-showcase.png)** pair detailed financial tables with valuation ranges and sensitivity analysis.
+- **[Interactive H5 data reports](examples/case2-ai-pitch-html/after-prism.html)** let readers adjust assumptions and see savings and payback periods update instantly.
 
 [![v6.1.0](https://img.shields.io/badge/version-v6.1.0-171717.svg)](pyproject.toml)
 [![Regression tests](https://img.shields.io/badge/tests-pytest-171717.svg)](tests/)
@@ -12,15 +14,7 @@ Build **native editable PPTX** for PowerPoint and Keynote, and **HTML dashboards
 
 [简体中文](README.zh-CN.md) · [★ Star Prism on GitHub](https://github.com/Frankreal95/prism)
 
-## What's new in v6.1.0
-
-Choose modification, reference replication or original design. Run [doctor.py](skill/scripts/doctor.py) to check package integrity and use [Folio](skill/references/folio.md) to compare drafts. All eight hard boundaries remain in place. Scroll narratives check both stage and document assets.
-
-[Review receipts](skill/references/delivery.md) bind the delivery, inputs and renders. HTML review output defaults to a sibling directory. Supply `--reference` for replication or `--before` for modification. Re-render and review legacy scores.
-
-`machine_status` reports PASS, FAIL or UNAVAILABLE. The v5 `all_passed` flag means no hard failure was detected. Missing fact lists and PPTX editability inferred only from object counts remain unverified. Use `--require-complete` to return exit code 3 for UNAVAILABLE. Check appearance, interaction, exports and target-app editing separately.
-
-## Install in 5 seconds
+## Install in 5 seconds · Pick one
 
 1. **With [skills.sh](https://skills.sh/docs)**
 
@@ -34,11 +28,17 @@ Choose modification, reference replication or original design. Run [doctor.py](s
    git clone https://github.com/Frankreal95/prism.git && bash prism/install.sh --all
    ```
 
-3. **Tell your agent**
+3. **Ask your AI agent**
 
-   ```text
-   Install the Prism design skill from Frankreal95/prism
-   ```
+   > Install the Prism design skill from Frankreal95/prism on GitHub.
+
+## What's new in v6.1.0
+
+Choose modification, reference replication or original design. Run [doctor.py](skill/scripts/doctor.py) to check package integrity and use [Folio](skill/references/folio.md) to compare drafts. All eight hard boundaries remain in place. Scroll narratives check both stage and document assets.
+
+[Review receipts](skill/references/delivery.md) bind the delivery, inputs and renders. HTML review output defaults to a sibling directory. Supply `--reference` for replication or `--before` for modification. Re-render and review legacy scores.
+
+`machine_status` reports PASS, FAIL or UNAVAILABLE. The v5 `all_passed` flag means no hard failure was detected. Missing fact lists and PPTX editability inferred only from object counts remain unverified. Use `--require-complete` to return exit code 3 for UNAVAILABLE. Check appearance, interaction, exports and target-app editing separately.
 
 ## Visual proof
 
